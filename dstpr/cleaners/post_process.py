@@ -1,0 +1,36 @@
+import re
+
+def sanitize_outputs(sentences: list[str], min_length: int = 35) -> str:
+    if not sentences:
+        return ""
+        
+    seen = set()
+    cleaned_pool = []
+    
+    leading_junk_pattern = re.compile(r'^[\s\-\d\.\,\*•■]+', re.IGNORECASE)
+    
+    for sentence in sentences:
+        sent = sentence.strip()
+        
+        if sent.lower() in seen:
+            continue
+        seen.add(sent.lower())
+        
+        sent = leading_junk_pattern.sub('', sent)
+        
+        if sent:
+            sent = sent[0].upper() + sent[1:]
+            
+        if len(sent) < min_length:
+            continue
+            
+        if re.search(r'\b\d+[\.,]\d+$|\b\d+$', sent):
+            continue
+            
+        cleaned_pool.append(sent)
+        
+    final_text = " ".join(cleaned_pool)
+    final_text = re.sub(r'\s+', ' ', final_text)
+    final_text = re.sub(r'\.+', '.', final_text)
+    
+    return final_text.strip()

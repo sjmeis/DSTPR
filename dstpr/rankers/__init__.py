@@ -1,3 +1,3 @@
-from dstpr.rankers.hybrid import HybridTaskRanker
+from dstpr.rankers.hybrid import HybridRanker
 
-__all__ = ["HybridTaskRanker"]
+__all__ = ["HybridRanker"]

@@ -34,8 +34,7 @@ This is the recommended approach for large-scale data pipelines.
 ```python
 from dstpr import ParallelPreprocessingPipeline, JOB_POSTING_PROFILE
 
-pipeline = ParallelPreprocessingPipeline(profile=JOB_POSTING_PROFILE, batch_size=256, threshold=0.40)
-
+pipeline = ParallelPreprocessingPipeline(profile=JOB_POSTING_PROFILE, batch_size=64)
 
 raw_documents = [
     "DOC 1",
@@ -43,7 +42,7 @@ raw_documents = [
     "..."
 ]
 
-cleaned_documents = pipeline.process(raw_documents, num_workers=8)
+cleaned_documents = pipeline.process(raw_documents, num_workers=8, threshold=0.25)
 ```
 
 ### Advanced Usage
@@ -69,8 +68,8 @@ buckets = router.route_sentences(sentences)
 target_sentences = buckets['CORE'] + buckets['REQUIREMENTS']
 
 # Grade and sort text features
-ranker = HybridTaskRanker(model=shared_model)
-final = ranker.rank_and_filter(target_sentences, threshold=0.40)
+ranker = HybridRanker(model=shared_model)
+final = ranker.rank_and_filter(target_sentences, bi_cutoff_pct=0.25, final_threshold=0.40)
 ```
 
 ### Parameter Tuning

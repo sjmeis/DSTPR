@@ -1,0 +1,59 @@
+from dataclasses import dataclass, field, asdict
+import json
+from pathlib import Path
+
+@dataclass
+class DomainProfile:
+    name: str
+    global_stop_phrases: set[str] = field(default_factory=set)
+    anchors: dict[str, str] = field(default_factory=dict)
+    default_section: str = "CORE"
+    target_semantic_anchor: str = "core actions and focus areas"
+    action_keywords_regex: str = r"\b(do|execute|perform)\b"
+    syntax_start_pattern: str = r"^.*" 
+
+    def validate(self):
+        if not self.name.isalnum():
+            raise ValueError("Profile name must be alphanumeric (no spaces or special characters).")
+        if not self.section_anchors:
+            raise ValueError("DomainProfile must define at least one section anchor.")
+        if self.default_section not in self.section_anchors:
+            raise ValueError(f"Default section '{self.default_section}' must be one of the defined section anchors.")
+        
+    def save_to_json(self, target_dir: Path | str) -> Path:
+        self.validate()
+        dir_path = Path(target_dir)
+        dir_path.mkdir(parents=True, exist_ok=True)
+        
+        file_path = dir_path / f"{self.name}.json"
+        
+        data = asdict(self)
+        data['global_stop_phrases'] = list(data['global_stop_phrases'])
+        
+        with open(file_path, 'w', encoding='utf-8') as f:
+            json.dump(data, f, indent=4)
+            
+        return file_path
+
+    @classmethod
+    def load_from_json(cls, file_path: Path | str) -> 'DomainProfile':
+        with open(file_path, 'r', encoding='utf-8') as f:
+            data = json.load(f)
+            
+        data['global_stop_phrases'] = set(data['global_stop_phrases'])
+        return cls(**data)
+        
+
+JOB_POSTING_PROFILE = DomainProfile(
+    name="job postings",
+    global_stop_phrases={"apply online", "click here", "equal opportunity employer", "visa sponsorship"},
+    section_anchors={
+        'CORE': "core job duties, responsibilities, day to day tasks, what you will do",
+        'REQUIREMENTS': "candidate qualifications, experience required, skills, education",
+        'BOILERPLATE': "about our company, benefits and perks, how to apply, diversity statement"
+    },
+    default_section="CORE",
+    target_semantic_anchor="execute responsibilities, perform duties, manage projects, build and design systems",
+    action_keywords_regex=r"\b(write|design|build|develop|manage|lead|collaborate|implement|maintain)\b",
+    syntax_start_pattern=r"^(?:you\s+will\s+|responsibilities\s+include\s+)?",
+)

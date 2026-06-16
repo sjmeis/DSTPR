@@ -32,9 +32,9 @@ pip install dstpr
 This is the recommended approach for large-scale data pipelines. 
 
 ```python
-from dstpr import ParallelPreprocessingPipeline, JOB_POSTINGS_PROFILE
+from dstpr import ParallelPreprocessingPipeline, JOB_POSTING_PROFILE
 
-pipeline = ParallelPreprocessingPipeline(profile=JOB_POSTINGS_PROFILE, batch_size=256, threshold=0.40)
+pipeline = ParallelPreprocessingPipeline(profile=JOB_POSTING_PROFILE, batch_size=256, threshold=0.40)
 
 
 raw_documents = [

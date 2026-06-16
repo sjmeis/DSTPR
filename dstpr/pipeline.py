@@ -45,7 +45,6 @@ class ParallelPreprocessingPipeline:
                 
             sentences = clean_and_split_chunks(raw_text)
             buckets = self.router.route_sentences(sentences)
-            print(buckets)
             
             target_sentences = []
             for section_key in self.router.profile.target_sections:

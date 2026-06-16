@@ -12,7 +12,7 @@ Instead of running heavy transformer models over every sentence in a document, `
 
 1. **Heuristic Cleansing & Tokenization:** Uses `PySBD` (Python Sentence Boundary Disambiguation) paired with regular expressions to fix punctuation caused by flattening, then filters out sentences containing stop phrases.
 2. **Semantic Section Routing:** Utilizes a lightweight encoder (Default: `all-MiniLM-L6-v2`) to dynamically find structural transitions in input texts.
-3. **Hybrid Ranking:** Scores remaining sentences using a combination of **Semantics** (sosine similarity to anchors) and **Lexical Syntax** (regex-supported detection).
+3. **Hybrid Ranking:** Scores remaining sentences using a combination of **Semantics** (cosine similarity to anchors) and **Lexical Syntax** (regex-supported detection).
 4. **Parallel Execution Engine:** Wraps the entire pipeline inside efficient datasets to allow for batch processing at scale, with CPU or GPU.
 
 ---
@@ -32,9 +32,9 @@ pip install dstpr
 This is the recommended approach for large-scale data pipelines. 
 
 ```python
-from dstpr import ParallelPreprocessingPipeline
+from dstpr import ParallelPreprocessingPipeline, JOB_POSTINGS_PROFILE
 
-pipeline = ParallelPreprocessingPipeline(batch_size=256, threshold=0.45)
+pipeline = ParallelPreprocessingPipeline(profile=JOB_POSTINGS_PROFILE, batch_size=256, threshold=0.40)
 
 
 raw_documents = [
@@ -43,7 +43,7 @@ raw_documents = [
     "..."
 ]
 
-cleaned_documents = pipeline.process_large_scale(raw_documents, num_workers=8)
+cleaned_documents = pipeline.process(raw_documents, num_workers=8)
 ```
 
 ### Advanced Usage
@@ -81,7 +81,7 @@ To adjust the trade-off between strict filtering and execution speed, consider t
 
 ## Creating Custom Domain Profiles (via the provided wizard)
 
-Out of the box, `dstpr` ships with pre-configured configurations for job postings. However, you can easily generate an domain-specific pipeline for **any specific domain** using our built-in interactive configuration wizard.
+A `DomainProfile` is required to use `DSTPR` (see the usage example). Out of the box, `dstpr` ships with pre-configured configurations for job postings (`JOB_POSTINGS_PROFILE`). However, you can easily generate an domain-specific pipeline for **any specific domain** using our built-in interactive configuration wizard.
 
 To spin up the profile creation walkthrough, simply open your terminal and run:
 

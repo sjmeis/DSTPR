@@ -4,9 +4,9 @@ from sklearn.metrics.pairwise import cosine_similarity
 from dstpr.profiles import DomainProfile
 
 class SemanticSectionRouter:
-    def __init__(self, profile: DomainProfile, model_name: str = "all-MiniLM-L6-v2"):
+    def __init__(self, profile: DomainProfile, model: SentenceTransformer):
         self.profile = profile
-        self.model = SentenceTransformer(model_name)
+        self.model = model
         
         # semantic anchors
         self.anchor_embeddings = {
@@ -32,7 +32,7 @@ class SemanticSectionRouter:
 
     def route_sentences(self, sentences: list[str]) -> dict[str, list[str]]:
         current_context = self.profile.default_section
-        bucketed_text = {key: [] for key in self.profile.section_anchors.keys()}
+        bucketed_text = {key: [] for key in self.profile.anchors.keys()}
         
         for sentence in sentences:
             if self._is_potential_header(sentence):

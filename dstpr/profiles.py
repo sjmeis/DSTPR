@@ -8,6 +8,7 @@ class DomainProfile:
     global_stop_phrases: set[str] = field(default_factory=set)
     anchors: dict[str, str] = field(default_factory=dict)
     default_section: str = "CORE"
+    target_sections: list[str] = field(default_factory=list)
     target_semantic_anchor: str = "core actions and focus areas"
     action_keywords_regex: str = r"\b(do|execute|perform)\b"
     syntax_start_pattern: str = r"^.*" 
@@ -17,8 +18,11 @@ class DomainProfile:
             raise ValueError("Profile name must be alphanumeric (no spaces or special characters).")
         if not self.section_anchors:
             raise ValueError("DomainProfile must define at least one section anchor.")
-        if self.default_section not in self.section_anchors:
+        if self.default_section not in self.anchors:
             raise ValueError(f"Default section '{self.default_section}' must be one of the defined section anchors.")
+        for section in self.target_sections:
+            if section not in self.anchors:
+                raise ValueError(f"Target section '{section}' must match a key in section_anchors.")
         
     def save_to_json(self, target_dir: Path | str) -> Path:
         self.validate()
@@ -47,12 +51,13 @@ class DomainProfile:
 JOB_POSTING_PROFILE = DomainProfile(
     name="job postings",
     global_stop_phrases={"apply online", "click here", "equal opportunity employer", "visa sponsorship"},
-    section_anchors={
+    anchors={
         'CORE': "core job duties, responsibilities, day to day tasks, what you will do",
         'REQUIREMENTS': "candidate qualifications, experience required, skills, education",
         'BOILERPLATE': "about our company, benefits and perks, how to apply, diversity statement"
     },
     default_section="CORE",
+    target_sections=['CORE', 'REQUIREMENTS'],
     target_semantic_anchor="execute responsibilities, perform duties, manage projects, build and design systems",
     action_keywords_regex=r"\b(write|design|build|develop|manage|lead|collaborate|implement|maintain)\b",
     syntax_start_pattern=r"^(?:you\s+will\s+|responsibilities\s+include\s+)?",

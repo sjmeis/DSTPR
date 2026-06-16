@@ -6,18 +6,28 @@ from dstpr.segmenters.section_split import SemanticSectionRouter
 from dstpr.rankers.hybrid import HybridTaskRanker
 from dstpr.profiles import DomainProfile
 
+_WORKER_MODEL = None
+_WORKER_ROUTER = None
+_WORKER_RANKER = None
+
 class ParallelPreprocessingPipeline:
     def __init__(self, profile: DomainProfile, batch_size: int = 256, threshold: float = 0.45, embedding_model: str = "all-MiniLM-L6-v2"):
         self.profile = profile
         self.batch_size = batch_size
         self.threshold = threshold
-        
-        self.model = SentenceTransformer(embedding_model)
-        
-        self.router = SemanticSectionRouter(profile=self.profile, model=self.model)
-        self.ranker = HybridTaskRanker(profile=self.profile, model=self.model)
+        self.embedding_model = embedding_model
 
     def _process_batch(self, batch: dict) -> dict:
+        global _WORKER_MODEL, _WORKER_ROUTER, _WORKER_RANKER
+        
+        if _WORKER_MODEL is None:
+            import torch
+            torch.set_num_threads(1)
+            
+            _WORKER_MODEL = SentenceTransformer(self.embedding_model)
+            _WORKER_ROUTER = SemanticSectionRouter(profile=self.profile, model=_WORKER_MODEL)
+            _WORKER_RANKER = HybridTaskRanker(profile=self.profile, model=_WORKER_MODEL)
+            
         cleaned_documents = []
         
         for raw_text in batch["raw_text"]:
@@ -27,11 +37,16 @@ class ParallelPreprocessingPipeline:
                 
             sentences = clean_and_split_chunks(raw_text)
             
-            buckets = self.router.route_sentences(sentences)
+            buckets = _WORKER_ROUTER.route_sentences(sentences)
+            target_sentences = []
+            for section_key in self.profile.target_sections:
+                target_sentences.extend(buckets.get(section_key, []))
             
-            target_sentences = buckets['CORE'] + buckets['REQUIREMENTS']
+            if not target_sentences:
+                for sec_content in buckets.values():
+                    target_sentences.extend(sec_content)
             
-            filtered_tasks = self.ranker.rank_and_filter(
+            filtered_tasks = _WORKER_RANKER.rank_and_filter(
                 target_sentences, 
                 threshold=self.threshold
             )

@@ -56,12 +56,25 @@ def run_profile_wizard():
             break
         print("   ❌ Match error. Must match one of your configured entries above.")
 
-    print("\n5. Target Semantic Anchor")
+    print("\n5. Select Target Sections for Extraction")
+    print(f"   Available categories: {list(section_anchors.keys())}")
+    print("   Enter the categories you want to extract text from, separated by commas.")
+    print("   (e.g., 'CORE,REQUIREMENTS' or 'ELIGIBILITY')")
+    while True:
+        target_input = input("   -> Target sections: ").strip()
+        targets = [t.strip().upper() for t in target_input.split(",") if t.strip()]
+        
+        # Validation check
+        if all(t in section_anchors for t in targets) and targets:
+            break
+        print("   ❌ Match error. One or more entries do not match your configured categories.")
+
+    print("\n6. Target Semantic Anchor")
     print("   Provide a prototype 'anchor string' representing exactly what target information feels like.")
     print("   (e.g., 'learned knowledge, developed skills, acquired expertise')")
     target_anchor = input("   -> Anchor text: ").strip()
 
-    print("\n6. Syntactic/Grammar Shortcuts")
+    print("\n7. Syntactic/Grammar Shortcuts")
     print("   List specific structural trigger-words split by pipes (e.g., 'learns|develops|practices').")
     keywords = input("   -> Keyword pipe string: ").strip()
     
@@ -73,8 +86,9 @@ def run_profile_wizard():
     custom_profile = DomainProfile(
         name=name,
         global_stop_phrases=stop_phrases,
-        section_anchors=section_anchors,
+        anchors=section_anchors,
         default_section=default_sec,
+        target_sections=targets,
         target_semantic_anchor=target_anchor,
         action_keywords_regex=rf"\b({keywords})\b",
         syntax_start_pattern=syntax_prefix

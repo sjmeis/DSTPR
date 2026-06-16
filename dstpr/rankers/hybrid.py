@@ -20,11 +20,12 @@ class HybridTaskRanker:
 
     def _calculate_lexical_score(self, sentence: str) -> float:
         clean_sentence = sentence.strip()
+
         if self.task_start_pattern.match(clean_sentence):
             return 1.0
         
         first_few_words = " ".join(clean_sentence.split()[:6])
-        if re.search(self.action_verbs, first_few_words, re.IGNORECASE):
+        if re.search(self.profile.action_keywords_regex, first_few_words, re.IGNORECASE):
             return 0.6
             
         return 0.2

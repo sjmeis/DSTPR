@@ -20,6 +20,9 @@ def sanitize_outputs(sentences: list[str], min_length: int = 35) -> str:
         
         if sent:
             sent = sent[0].upper() + sent[1:]
+            sent = re.sub(r'\s*\.+\s*', '. ', sent).strip()
+            if not sent.endswith('.'):
+                sent += '.'
             
         if len(sent) < min_length:
             continue
@@ -31,6 +34,8 @@ def sanitize_outputs(sentences: list[str], min_length: int = 35) -> str:
         
     final_text = " ".join(cleaned_pool)
     final_text = re.sub(r'\s+', ' ', final_text)
+    final_text = re.sub(r'\s*\.\s*', '. ', final_text)
+    final_text = re.sub(r'\.+', '.', final_text)
     final_text = re.sub(r'\.+', '.', final_text)
     
     return final_text.strip()

@@ -45,6 +45,7 @@ class ParallelPreprocessingPipeline:
                 
             sentences = clean_and_split_chunks(raw_text)
             buckets = self.router.route_sentences(sentences)
+            print(buckets)
             
             target_sentences = []
             for section_key in self.router.profile.target_sections:
@@ -69,7 +70,7 @@ class ParallelPreprocessingPipeline:
         print(f"Creating Dataset for {len(texts)} documents...")
         dataset = Dataset.from_dict({"raw_text": texts})
         
-        print(f"Running pipeline using {num_workers} parallel workers...")
+        print(f"Running pipeline using {num_workers} parallel worker(s)...")
         
         processed_dataset = dataset.map(
             self._process_batch,

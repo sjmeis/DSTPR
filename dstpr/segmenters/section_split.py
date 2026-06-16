@@ -8,39 +8,39 @@ class SemanticSectionRouter:
         self.profile = profile
         self.model = model
         
-        # semantic anchors
         self.anchor_embeddings = {
-            key: self.model.encode(value) for key, value in self.profile.anchors.items()
+            key: self.model.encode(value).reshape(1, -1) 
+            for key, value in self.profile.anchors.items()
         }
-        
-    def _is_potential_header(self, sentence: str) -> bool:
-        words = sentence.split()
-        return len(words) <= 7
-
-    def _predict_section(self, header_sentence: str, threshold: float = 0.4) -> str | None:
-        header_embedding = self.model.encode(header_sentence).reshape(1, -1)
-        
-        best_score = -1
-        best_section = None
-        for section, anchor_emb in self.anchor_embeddings.items():
-            score = cosine_similarity(header_embedding, anchor_emb.reshape(1, -1))[0][0]
-            if score > best_score:
-                best_score = score
-                best_section = section
-                
-        return best_section if best_score >= threshold else None
 
     def route_sentences(self, sentences: list[str]) -> dict[str, list[str]]:
-        current_context = self.profile.default_section
         bucketed_text = {key: [] for key in self.profile.anchors.keys()}
+        if not sentences:
+            return bucketed_text
+            
+        window_texts = []
+        for i in range(len(sentences)):
+            context_chunk = " ".join(sentences[i:i+3])
+            window_texts.append(context_chunk)
+            
+        window_embeddings = self.model.encode(window_texts)
         
-        for sentence in sentences:
-            if self._is_potential_header(sentence):
-                detected_context = self._predict_section(sentence)
-                if detected_context:
-                    current_context = detected_context
-                    continue
+        for idx, sentence in enumerate(sentences):
+            clean_sentence = sentence.strip()
+            if not clean_sentence:
+                continue
+                
+            current_embedding = window_embeddings[idx].reshape(1, -1)
+            
+            best_score = -1
+            best_section = self.profile.default_section  # Fallback default
+            
+            for section_key, anchor_emb in self.anchor_embeddings.items():
+                score = cosine_similarity(current_embedding, anchor_emb)[0][0]
+                if score > best_score:
+                    best_score = score
+                    best_section = section_key
                     
-            bucketed_text[current_context].append(sentence)
+            bucketed_text[best_section].append(clean_sentence)
             
         return bucketed_text

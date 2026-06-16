@@ -52,9 +52,9 @@ JOB_POSTING_PROFILE = DomainProfile(
     name="job postings",
     global_stop_phrases={"apply online", "click here", "equal opportunity employer", "visa sponsorship"},
     anchors={
-        'CORE': "core job duties, responsibilities, day to day tasks, what you will do",
-        'REQUIREMENTS': "candidate qualifications, experience required, skills, education",
-        'BOILERPLATE': "about our company, benefits and perks, how to apply, diversity statement"
+        'CORE': "core job duties, daily responsibilities, tasks, project assignments, what you will build and execute on the job",
+        'REQUIREMENTS': "candidate qualifications, required experience, required skills, degrees, interview assessment process, hiring criteria",
+        'BOILERPLATE': "company overview, history, mission statement, office locations, perks and benefits, scam alerts, recruitment partners, privacy policies"
     },
     default_section="CORE",
     target_sections=['CORE', 'REQUIREMENTS'],

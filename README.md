@@ -1,7 +1,6 @@
 # DSTPR: Domain-specific Text Pre-processing and Ranking
 
 [![PyPI version](https://img.shields.io/pypi/v/dstpr.svg)](https://pypi.org/project/dstpr/)
-[![License](https://img.shields.io/github/license/sjmeis/DSTPR.svg)](https://github.com/sjmeis/DSTPR/blob/main/LICENSE)
 
 A high-throughput text preprocessing pipeline designed to filter, segment, and rank core sentences from noisy, plaintext documents. 
 

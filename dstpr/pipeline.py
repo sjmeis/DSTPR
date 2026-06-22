@@ -1,5 +1,6 @@
 import os
 import torch
+import datasets
 from datasets import Dataset
 from sentence_transformers import SentenceTransformer, CrossEncoder
 from dstpr.cleaners.pre_process import clean_and_split_chunks
@@ -65,6 +66,14 @@ class ParallelPreprocessingPipeline:
             num_workers = max(1, os.cpu_count() - 1)
 
         os.environ["TOKENIZERS_PARALLELISM"] = "false"
+
+        if num_workers <= 1:
+            print(f"Running pipeline sequentially on main thread...")
+            simulated_batch = {"raw_text": texts}
+            result_dict = self._process_batch(simulated_batch, threshold=threshold)
+            return result_dict["cleaned_text"]
+        
+        datasets.config.HF_DATASETS_DISABLE_MULTIPROCESSING = True
             
         print(f"Creating Dataset for {len(texts)} documents...")
         dataset = Dataset.from_dict({"raw_text": texts})

@@ -51,7 +51,7 @@ class ParallelPreprocessingPipeline:
         if not raw_text or not isinstance(raw_text, str):
             return ""
 
-        sentences = clean_and_split_chunks(raw_text)
+        sentences = clean_and_split_chunks(raw_text, self.profile)
         buckets = self.router.route_sentences(sentences)
 
         target_sentences = []
@@ -65,7 +65,7 @@ class ParallelPreprocessingPipeline:
         filtered_tasks = self.ranker.rank_and_filter(
             target_sentences, final_threshold=threshold
         )
-        return sanitize_outputs(filtered_tasks)
+        return sanitize_outputs(filtered_tasks, self.profile)
 
     def _process_batch(self, batch: dict, threshold: float) -> dict:
         self._lazy_init_local_resources()

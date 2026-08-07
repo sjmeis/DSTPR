@@ -1,13 +1,15 @@
 import re
+from dstpr.profiles import DomainProfile
 
-def sanitize_outputs(sentences: list[str], min_length: int = 35) -> str:
+def sanitize_outputs(sentences: list[str], profile: DomainProfile, min_length: int = 35) -> str:
     if not sentences:
         return ""
         
     seen = set()
     cleaned_pool = []
     
-    leading_junk_pattern = re.compile(r'^[\s\-\d\.\,\*•■]+', re.IGNORECASE)
+    leading_junk_pattern = re.compile(r'^[\s\-\d\.\,\*•■\:\>]+', re.IGNORECASE)
+    junk_matcher = re.compile(profile.junk_line_regex, re.IGNORECASE) if profile.junk_line_regex else None
     
     for sentence in sentences:
         sent = sentence.strip()
@@ -15,6 +17,9 @@ def sanitize_outputs(sentences: list[str], min_length: int = 35) -> str:
         if sent.lower() in seen:
             continue
         seen.add(sent.lower())
+        
+        if junk_matcher and junk_matcher.search(sent):
+            continue
         
         sent = leading_junk_pattern.sub('', sent)
         

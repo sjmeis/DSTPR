@@ -16,6 +16,10 @@ class DomainProfile:
     action_keywords_regex: str = r"\b(write|design|build|develop|manage|lead|implement)\b"
     syntax_start_pattern: str = r"^.*" 
 
+    raw_noise_regex: str | None = None
+    metadata_line_regex: str | None = None
+    junk_line_regex: str | None = None
+
     def validate(self):
         if not self.positive_semantic_anchors:
             raise ValueError("DomainProfile must define at least one positive_semantic_anchor.")
@@ -60,6 +64,9 @@ JOB_POSTING_PROFILE = DomainProfile(
         "eeo statement", "all qualified applicants", "background check required",
         "work authorization", "please follow instructions", "job requisition id"
     },
+    raw_noise_regex=r'(?:created\s+with\s+sketch|-[a-z0-9]+-icon|https?://\S+|www\.\S+|help\s+summary|help\s+duties)',
+    metadata_line_regex=r'^(?:appointment|work\ schedule|job\ family|series|supervisory\ status|announcement\ number|control\ number|pay\ scale|relocation|travel\ required)[\:\s]',
+    junk_line_regex=r'(?:created\ with\ sketch|appointment\ type|work\ schedule|announcement\ number|control\ number|job\ family|help\ this\ job)',
     anchors={
         'CORE': "core job duties, daily responsibilities, tasks, project assignments, what you will build, manage, and execute on the job",
         'REQUIREMENTS': "candidate qualifications, required experience, required skills, degrees, certifications, hiring criteria, proficiencies",

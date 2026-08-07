@@ -40,15 +40,15 @@ class HybridRanker:
     def rank_and_filter(
         self,
         sentences: list[str],
-        high_certainty_threshold: float = 0.60,
-        low_certainty_threshold: float = 0.20,
+        high_certainty_threshold: float = 0.70,
+        low_certainty_threshold: float = 0.30,
         final_threshold: float = 0.40,
     ) -> list[str]:
         if not sentences:
             return []
 
         unique_sentences = list(set(sentences))
-        sentence_embeddings = self.model.encode(unique_sentences)
+        sentence_embeddings = self.model.encode(unique_sentences, convert_to_numpy=True).astype(np.float32)
 
         norms = np.linalg.norm(sentence_embeddings, axis=1, keepdims=True)
         norms[norms == 0] = 1.0
@@ -67,10 +67,16 @@ class HybridRanker:
         else:
             net_scores = max_pos
 
+        score_min, score_max = net_scores.min(), net_scores.max()
+        if score_max - score_min > 1e-6:
+            norm_scores = (net_scores - score_min) / (score_max - score_min)
+        else:
+            norm_scores = net_scores
+
         auto_accepted = []
         needs_cross_encoding = []
 
-        for sent, score in zip(sentences, net_scores):
+        for sent, score in zip(sentences, norm_scores):
             if score >= high_certainty_threshold:
                 auto_accepted.append(sent) 
             elif score >= low_certainty_threshold:

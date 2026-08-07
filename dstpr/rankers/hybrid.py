@@ -40,8 +40,8 @@ class HybridRanker:
     def rank_and_filter(
         self,
         sentences: list[str],
-        high_certainty_threshold: float = 0.80,
-        low_certainty_threshold: float = 0.25,
+        high_certainty_threshold: float = 0.60,
+        low_certainty_threshold: float = 0.20,
         final_threshold: float = 0.40,
     ) -> list[str]:
         if not sentences:
@@ -83,9 +83,10 @@ class HybridRanker:
         cross_inputs = [[primary_anchor, sent] for sent in needs_cross_encoding]
         
         cross_scores = np.array(self.cross_encoder.predict(cross_inputs), dtype=float)
+        cross_probs = 1 / (1 + np.exp(-cross_scores))
         
         cross_accepted = [
-            sent for sent, score in zip(needs_cross_encoding, cross_scores)
+            sent for sent, score in zip(needs_cross_encoding, cross_probs)
             if score >= final_threshold
         ]
 

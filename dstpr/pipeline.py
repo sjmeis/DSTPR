@@ -1,6 +1,6 @@
 import os
 import torch
-import datasets
+from tqdm.auto import tqdm
 from datasets import Dataset
 from sentence_transformers import SentenceTransformer, CrossEncoder
 from dstpr.cleaners.pre_process import clean_and_split_chunks
@@ -79,39 +79,37 @@ class ParallelPreprocessingPipeline:
 
         os.environ["TOKENIZERS_PARALLELISM"] = "false"
 
+        if self.use_gpu or (num_workers is not None and num_workers <= 1):
+            mode_desc = "GPU Mode" if self.use_gpu else "Sequential CPU Mode"
+            print(f"Processing {len(texts)} documents in {mode_desc}...")
+            
+            self._lazy_init_local_resources()
+            cleaned_documents = []
+
+            for i in tqdm(
+                range(0, len(texts), self.batch_size), 
+                desc=f"Filtering Documents ({mode_desc})"
+            ):
+                batch_texts = texts[i : i + self.batch_size]
+                for raw_text in batch_texts:
+                    cleaned_documents.append(self._process_text_item(raw_text, threshold))
+
+            return cleaned_documents
+
         if num_workers is None:
             num_workers = max(1, os.cpu_count() - 1)
 
-        if self.use_gpu:
-            print("Processing sequentially on GPU...")
-            simulated_batch = {"raw_text": texts}
-            result_dict = self._process_batch(simulated_batch, threshold=threshold)
-            return result_dict["cleaned_text"]
-
-        if num_workers <= 1:
-            print("Running pipeline sequentially on CPU...")
-            simulated_batch = {"raw_text": texts}
-            result_dict = self._process_batch(simulated_batch, threshold=threshold)
-            return result_dict["cleaned_text"]
-        
-        if num_workers <= 1:
-            print(f"Running pipeline sequentially on main thread...")
-            simulated_batch = {"raw_text": texts}
-            result_dict = self._process_batch(simulated_batch, threshold=threshold)
-            return result_dict["cleaned_text"]
-            
         print(f"Creating Dataset for {len(texts)} documents...")
         dataset = Dataset.from_dict({"raw_text": texts})
-        
-        print(f"Running pipeline using {num_workers} parallel worker(s)...")
-        
+
+        print(f"Executing parallel CPU pipeline via {num_workers} workers...")
         processed_dataset = dataset.map(
             self._process_batch,
             batched=True,
             batch_size=self.batch_size,
             num_proc=num_workers,
             fn_kwargs={"threshold": threshold},
-            desc="Filtering Documents"
+            desc="Filtering Documents",
         )
-        
+
         return processed_dataset["cleaned_text"]

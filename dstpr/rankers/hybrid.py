@@ -40,8 +40,8 @@ class HybridRanker:
     def rank_and_filter(
         self,
         sentences: list[str],
-        high_certainty_threshold: float = 0.70,
-        low_certainty_threshold: float = 0.30,
+        high_certainty_threshold: float = 0.50,
+        low_certainty_threshold: float = 0.20,
         final_threshold: float = 0.40,
     ) -> list[str]:
         if not sentences:

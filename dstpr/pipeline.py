@@ -28,7 +28,7 @@ class ParallelPreprocessingPipeline:
             if self.use_gpu:
                 device = "cuda"
                 bi_encoder = SentenceTransformer(self.embedding_model, device=device)
-                bi_encoder.half()  # Convert weights to FP16 for GPU throughput
+                bi_encoder.half()
                 cross_encoder = CrossEncoder(
                     "cross-encoder/ms-marco-MiniLM-L-6-v2", device=device
                 )
@@ -47,30 +47,31 @@ class ParallelPreprocessingPipeline:
             )
             self._is_initialized = True
 
+    def _process_text_item(self, raw_text: str, threshold: float) -> str:
+        if not raw_text or not isinstance(raw_text, str):
+            return ""
+
+        sentences = clean_and_split_chunks(raw_text)
+        buckets = self.router.route_sentences(sentences)
+
+        target_sentences = []
+        for section_key in self.router.profile.target_sections:
+            target_sentences.extend(buckets.get(section_key, []))
+
+        if not target_sentences:
+            for sec_content in buckets.values():
+                target_sentences.extend(sec_content)
+
+        filtered_tasks = self.ranker.rank_and_filter(
+            target_sentences, final_threshold=threshold
+        )
+        return sanitize_outputs(filtered_tasks)
+
     def _process_batch(self, batch: dict, threshold: float) -> dict:
         self._lazy_init_local_resources()
-        
-        cleaned_documents = []
-        for raw_text in batch["raw_text"]:
-            if not raw_text or not isinstance(raw_text, str):
-                cleaned_documents.append("")
-                continue
-                
-            sentences = clean_and_split_chunks(raw_text)
-            buckets = self.router.route_sentences(sentences)
-            
-            target_sentences = []
-            for section_key in self.router.profile.target_sections:
-                target_sentences.extend(buckets.get(section_key, []))
-                
-            if not target_sentences:
-                for sec_content in buckets.values():
-                    target_sentences.extend(sec_content)
-            
-            filtered_tasks = self.ranker.rank_and_filter(target_sentences, final_threshold=threshold)
-            pp_outputs = sanitize_outputs(filtered_tasks)
-            cleaned_documents.append(pp_outputs)
-            
+        cleaned_documents = [
+            self._process_text_item(text, threshold) for text in batch["raw_text"]
+        ]
         return {"cleaned_text": cleaned_documents}
 
     def process(self, texts: list[str], num_workers: int = None, threshold: float = 0.50) -> list[str]:

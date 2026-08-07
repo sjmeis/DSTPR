@@ -10,23 +10,35 @@ from dstpr.rankers.hybrid import HybridRanker
 from dstpr.profiles import DomainProfile
 
 class ParallelPreprocessingPipeline:
-    def __init__(self, profile: DomainProfile, batch_size: int = 256, embedding_model: str = "all-MiniLM-L6-v2"):
+    def __init__(self, profile: DomainProfile, batch_size: int = 2048, embedding_model: str = "all-MiniLM-L6-v2", use_gpu: bool = False,):
         self.profile = profile
         self.batch_size = batch_size
         self.embedding_model = embedding_model
+        self.use_gpu = use_gpu and torch.cuda.is_available()
         
         self.router = None
         self.ranker = None
         self._is_initialized = False
 
     def _lazy_init_local_resources(self):
-
         if not self._is_initialized:
             torch.set_num_threads(1)
+            torch.set_grad_enabled(False)
             
-            bi_encoder = SentenceTransformer(self.embedding_model)
-            cross_encoder = CrossEncoder("cross-encoder/ms-marco-MiniLM-L-6-v2")
-            
+            if self.use_gpu:
+                device = "cuda"
+                bi_encoder = SentenceTransformer(self.embedding_model, device=device)
+                bi_encoder.half()  # Convert weights to FP16 for GPU throughput
+                cross_encoder = CrossEncoder(
+                    "cross-encoder/ms-marco-MiniLM-L-6-v2", device=device
+                )
+            else:
+                device = "cpu"
+                bi_encoder = SentenceTransformer(self.embedding_model, device=device)
+                cross_encoder = CrossEncoder(
+                    "cross-encoder/ms-marco-MiniLM-L-6-v2", device=device
+                )
+
             self.router = SemanticSectionRouter(profile=self.profile, model=bi_encoder)
             self.ranker = HybridRanker(
                 profile=self.profile, 
@@ -62,18 +74,31 @@ class ParallelPreprocessingPipeline:
         return {"cleaned_text": cleaned_documents}
 
     def process(self, texts: list[str], num_workers: int = None, threshold: float = 0.50) -> list[str]:
-        if num_workers is None:
-            num_workers = max(1, os.cpu_count() - 1)
+        if not texts:
+            return []
 
         os.environ["TOKENIZERS_PARALLELISM"] = "false"
 
+        if num_workers is None:
+            num_workers = max(1, os.cpu_count() - 1)
+
+        if self.use_gpu:
+            print("Processing sequentially on GPU...")
+            simulated_batch = {"raw_text": texts}
+            result_dict = self._process_batch(simulated_batch, threshold=threshold)
+            return result_dict["cleaned_text"]
+
+        if num_workers <= 1:
+            print("Running pipeline sequentially on CPU...")
+            simulated_batch = {"raw_text": texts}
+            result_dict = self._process_batch(simulated_batch, threshold=threshold)
+            return result_dict["cleaned_text"]
+        
         if num_workers <= 1:
             print(f"Running pipeline sequentially on main thread...")
             simulated_batch = {"raw_text": texts}
             result_dict = self._process_batch(simulated_batch, threshold=threshold)
             return result_dict["cleaned_text"]
-        
-        datasets.config.HF_DATASETS_DISABLE_MULTIPROCESSING = True
             
         print(f"Creating Dataset for {len(texts)} documents...")
         dataset = Dataset.from_dict({"raw_text": texts})
@@ -85,9 +110,7 @@ class ParallelPreprocessingPipeline:
             batched=True,
             batch_size=self.batch_size,
             num_proc=num_workers,
-            fn_kwargs={
-                "threshold": threshold
-            },
+            fn_kwargs={"threshold": threshold},
             desc="Filtering Documents"
         )
         

@@ -9,11 +9,16 @@ class DomainProfile:
     anchors: dict[str, str] = field(default_factory=dict)
     default_section: str = "CORE"
     target_sections: list[str] = field(default_factory=list)
-    target_semantic_anchor: str = "core actions and focus areas"
-    action_keywords_regex: str = r"\b(do|execute|perform)\b"
+
+    positive_semantic_anchors: list[str] = field(default_factory=list)
+    negative_semantic_anchors: list[str] = field(default_factory=list)
+    
+    action_keywords_regex: str = r"\b(write|design|build|develop|manage|lead|implement)\b"
     syntax_start_pattern: str = r"^.*" 
 
     def validate(self):
+        if not self.positive_semantic_anchors:
+            raise ValueError("DomainProfile must define at least one positive_semantic_anchor.")
         if not self.name.isalnum():
             raise ValueError("Profile name must be alphanumeric (no spaces or special characters).")
         if not self.section_anchors:
@@ -58,7 +63,16 @@ JOB_POSTING_PROFILE = DomainProfile(
     },
     default_section="CORE",
     target_sections=['CORE', 'REQUIREMENTS'],
-    target_semantic_anchor="execute responsibilities, perform duties, manage projects, build and design systems",
+    positive_semantic_anchors=[
+        "execute daily responsibilities, build systems, write clean code, handle operations",
+        "collaborate across teams, design infrastructure, implement technical solutions",
+        "conduct research, train machine learning models, manage technical deployments"
+    ],
+    negative_semantic_anchors=[
+        "company mission statement, public benefit corporation, corporate history", "location details",
+        "application instructions, interview process, stipend and compensation details",
+        "recruiting partner, diversity statement, scam warnings", "equal opportunity employer"
+    ],
     action_keywords_regex=r"\b(write|design|build|develop|manage|lead|collaborate|implement|maintain)\b",
     syntax_start_pattern=r"^(?:you\s+will\s+|responsibilities\s+include\s+)?",
 )

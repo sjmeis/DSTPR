@@ -55,24 +55,34 @@ class DomainProfile:
 
 JOB_POSTING_PROFILE = DomainProfile(
     name="job postings",
-    global_stop_phrases={"apply online", "click here", "equal opportunity employer", "visa sponsorship"},
+    global_stop_phrases={
+        "apply online", "click here", "equal opportunity employer", "visa sponsorship",
+        "eeo statement", "all qualified applicants", "background check required",
+        "work authorization", "please follow instructions", "job requisition id"
+    },
     anchors={
-        'CORE': "core job duties, daily responsibilities, tasks, project assignments, what you will build and execute on the job",
-        'REQUIREMENTS': "candidate qualifications, required experience, required skills, degrees, interview assessment process, hiring criteria",
-        'BOILERPLATE': "company overview, history, mission statement, office locations, perks and benefits, scam alerts, recruitment partners, privacy policies"
+        'CORE': "core job duties, daily responsibilities, tasks, project assignments, what you will build, manage, and execute on the job",
+        'REQUIREMENTS': "candidate qualifications, required experience, required skills, degrees, certifications, hiring criteria, proficiencies",
+        'BOILERPLATE': "company overview, culture, history, mission statement, office locations, perks and benefits, legal disclaimers, application instructions"
     },
     default_section="CORE",
     target_sections=['CORE', 'REQUIREMENTS'],
     positive_semantic_anchors=[
-        "execute daily responsibilities, build systems, write clean code, handle operations",
-        "collaborate across teams, design infrastructure, implement technical solutions",
-        "conduct research, train machine learning models, manage technical deployments"
+        "execute daily responsibilities, manage operational workflows, deliver projects, and accomplish work assignments",
+        "design, build, develop, and maintain technical systems, codebases, software, or infrastructure",
+        "analyze data, conduct research, prepare comprehensive reports, formulate budgets, and monitor key metrics",
+        "collaborate with cross-functional teams, communicate with stakeholders, and partner across departments",
+        "ensure regulatory compliance, perform audits or inspections, manage inventory, and deliver service solutions",
+        "lead teams, assign tasks to staff, direct project timelines, and manage program resources"
     ],
     negative_semantic_anchors=[
-        "company mission statement, public benefit corporation, corporate history", "location details",
-        "application instructions, interview process, stipend and compensation details",
-        "recruiting partner, diversity statement, scam warnings", "equal opportunity employer"
+        "company history, corporate mission statement, organizational culture, workplace values, company overview",
+        "how to apply, online application portal, submission instructions, resume requirements, upload documents",
+        "salary range, compensation package, health insurance benefits, 401k matching, paid time off, employee perks",
+        "equal opportunity employer policy, affirmative action, drug testing policy, background check investigation, security clearance requirements",
+        "office locations, commute details, nearby amenities, regional lifestyle description, travel requirements",
+        "job announcement details, position control number, pay scale grade, hiring agency contact information"
     ],
-    action_keywords_regex=r"\b(write|design|build|develop|manage|lead|collaborate|implement|maintain)\b",
-    syntax_start_pattern=r"^(?:you\s+will\s+|responsibilities\s+include\s+)?",
+    action_keywords_regex=r"\b(write|design|build|develop|manage|lead|collaborate|implement|maintain|analyze|coordinate|deliver|execute|prepare)\b",
+    syntax_start_pattern=r"^(?:you\s+will\s+|responsibilities\s+include\s+|duties\s+include\s+|responsible\s+for\s+)?"
 )

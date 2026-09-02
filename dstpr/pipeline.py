@@ -123,6 +123,30 @@ class ParallelPreprocessingPipeline:
 
             return sorted_embs[reverse_indices]
 
+    def _cpu_preprocess_chunk(self, raw_docs: list[str]) -> dict:
+        doc_sentence_counts = []
+        flat_sentences = []
+        flat_windows = []
+
+        for raw_text in raw_docs:
+            if not raw_text or not isinstance(raw_text, str):
+                doc_sentence_counts.append(0)
+                continue
+
+            sents = clean_and_split_chunks(raw_text, self.profile)
+            doc_sentence_counts.append(len(sents))
+            flat_sentences.extend(sents)
+
+            for i in range(len(sents)):
+                flat_windows.append(" ".join(sents[i : i + 3]))
+
+        return {
+            "doc_sentence_counts": doc_sentence_counts,
+            "flat_sentences": flat_sentences,
+            "flat_windows": flat_windows,
+            "raw_docs_count": len(raw_docs)
+        }
+
     def _gpu_execution_pass(self, prep_data: dict, threshold: float) -> list[str]:
         """Runs the matrix operations on the GPU for the prepared batch."""
         flat_sentences = prep_data["flat_sentences"]

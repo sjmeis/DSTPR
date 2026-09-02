@@ -54,19 +54,13 @@ class ParallelPreprocessingPipeline:
                 self.bi_encoder = SentenceTransformer(
                     self.embedding_model,
                     device="cuda",
-                    model_kwargs={
-                        "dtype": dtype,
-                        "attn_implementation": "flash_attention_2"
-                    }
+                    model_kwargs={"dtype": dtype}
                 )
 
                 self.cross_encoder = CrossEncoder(
                     "cross-encoder/ms-marco-MiniLM-L-6-v2",
                     device="cuda",
-                    model_kwargs={
-                        "dtype": dtype,
-                        "attn_implementation": "flash_attention_2"
-                    }
+                    model_kwargs={"dtype": dtype}
                 )
             else:
                 self.inference_batch_size = 256

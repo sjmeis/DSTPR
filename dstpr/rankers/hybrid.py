@@ -1,6 +1,4 @@
-import re
-import numpy as np
-import spacy
+import torch
 from sentence_transformers import SentenceTransformer, CrossEncoder
 from sklearn.metrics.pairwise import cosine_similarity
 from dstpr.profiles import DomainProfile
@@ -20,80 +18,94 @@ class HybridRanker:
             else CrossEncoder("cross-encoder/ms-marco-MiniLM-L-6-v2")
         )
 
-        pos_raw = self.model.encode(self.profile.positive_semantic_anchors)
-        self.pos_anchors = pos_raw / np.linalg.norm(pos_raw, axis=1, keepdims=True)
+        with torch.inference_mode():
+            pos_raw = self.model.encode(
+                self.profile.positive_semantic_anchors,
+                convert_to_tensor=True,
+                show_progress_bar=False
+            )
+            self.pos_anchors = torch.nn.functional.normalize(pos_raw, p=2, dim=1)
 
-        if self.profile.negative_semantic_anchors:
-            neg_raw = self.model.encode(self.profile.negative_semantic_anchors)
-            self.neg_anchors = neg_raw / np.linalg.norm(neg_raw, axis=1, keepdims=True)
-        else:
-            self.neg_anchors = None
-
-    def _calculate_structural_weight(self, sentence: str) -> float:
-        char_len = len(sentence.strip())
-        if char_len < 20:
-            return 0.3
-        if char_len > 350:
-            return 0.5
-        return 1.0
+            if self.profile.negative_semantic_anchors:
+                neg_raw = self.model.encode(
+                    self.profile.negative_semantic_anchors,
+                    convert_to_tensor=True,
+                    show_progress_bar=False
+                )
+                self.neg_anchors = torch.nn.functional.normalize(neg_raw, p=2, dim=1)
+            else:
+                self.neg_anchors = None
 
     def rank_and_filter(
         self,
         sentences: list[str],
-        high_certainty_threshold: float = 0.50,
-        low_certainty_threshold: float = 0.20,
+        high_certainty_threshold: float = 0.60,
+        low_certainty_threshold: float = 0.30,
         final_threshold: float = 0.40,
+        batch_size: int = 512
     ) -> list[str]:
         if not sentences:
             return []
 
-        unique_sentences = list(set(sentences))
-        sentence_embeddings = self.model.encode(unique_sentences, convert_to_numpy=True).astype(np.float32)
+        unique_sentences = list(dict.fromkeys(sentences))
 
-        norms = np.linalg.norm(sentence_embeddings, axis=1, keepdims=True)
-        norms[norms == 0] = 1.0
-        normalized_embs = sentence_embeddings / norms
-        
-        emb_map = dict(zip(unique_sentences, normalized_embs))
-        sentence_embeddings = np.array([emb_map[s] for s in sentences])
+        with torch.inference_mode():
+            raw_embs = self.model.encode(
+                unique_sentences,
+                batch_size=batch_size,
+                convert_to_tensor=True,
+                show_progress_bar=False
+            )
+            norm_unique = torch.nn.functional.normalize(raw_embs, p=2, dim=1)
 
-        pos_sim = np.dot(sentence_embeddings, self.pos_anchors.T)
-        max_pos = np.max(pos_sim, axis=1)
+            if len(unique_sentences) == len(sentences):
+                sentence_embeddings = norm_unique
+            else:
+                emb_map = {s: norm_unique[i] for i, s in enumerate(unique_sentences)}
+                sentence_embeddings = torch.stack([emb_map[s] for s in sentences])
 
-        if self.neg_anchors is not None:
-            neg_sim = np.dot(sentence_embeddings, self.neg_anchors.T)
-            max_neg = np.max(neg_sim, axis=1)
-            net_scores = max_pos - (0.5 * max_neg)
-        else:
-            net_scores = max_pos
+            pos_sim = torch.matmul(sentence_embeddings, self.pos_anchors.T)
+            max_pos, _ = torch.max(pos_sim, dim=1)
 
-        score_min, score_max = net_scores.min(), net_scores.max()
-        if score_max - score_min > 1e-6:
-            norm_scores = (net_scores - score_min) / (score_max - score_min)
-        else:
-            norm_scores = net_scores
+            if self.neg_anchors is not None:
+                neg_sim = torch.matmul(sentence_embeddings, self.neg_anchors.T)
+                max_neg, _ = torch.max(neg_sim, dim=1)
+                net_scores = max_pos - (0.5 * max_neg)
+            else:
+                net_scores = max_pos
 
-        auto_accepted = []
-        needs_cross_encoding = []
+            score_min, score_max = net_scores.min(), net_scores.max()
+            if (score_max - score_min) > 1e-6:
+                norm_scores = (net_scores - score_min) / (score_max - score_min)
+            else:
+                norm_scores = net_scores
 
-        for sent, score in zip(sentences, norm_scores):
-            if score >= high_certainty_threshold:
-                auto_accepted.append(sent) 
-            elif score >= low_certainty_threshold:
-                needs_cross_encoding.append(sent)
+            # Filter masks
+            auto_mask = norm_scores >= high_certainty_threshold
+            cross_mask = (norm_scores >= low_certainty_threshold) & (~auto_mask)
 
-        if not needs_cross_encoding:
+            auto_accepted = [s for s, flag in zip(sentences, auto_mask.tolist()) if flag]
+            needs_cross = [s for s, flag in zip(sentences, cross_mask.tolist()) if flag]
+
+        if not needs_cross:
             return auto_accepted
 
         primary_anchor = self.profile.positive_semantic_anchors[0]
-        cross_inputs = [[primary_anchor, sent] for sent in needs_cross_encoding]
-        
-        cross_scores = np.array(self.cross_encoder.predict(cross_inputs), dtype=float)
-        cross_probs = 1 / (1 + np.exp(-cross_scores))
-        
+        cross_inputs = [[primary_anchor, sent] for sent in needs_cross]
+
+        cross_scores = self.cross_encoder.predict(
+            cross_inputs,
+            batch_size=batch_size,
+            show_progress_bar=False,
+            convert_to_tensor=True
+        )
+
+        with torch.inference_mode():
+            cross_probs = torch.sigmoid(cross_scores)
+            survived_cross_flags = (cross_probs >= final_threshold).tolist()
+
         cross_accepted = [
-            sent for sent, score in zip(needs_cross_encoding, cross_probs)
-            if score >= final_threshold
+            sent for sent, keep in zip(needs_cross, survived_cross_flags) if keep
         ]
 
         surviving_set = set(auto_accepted + cross_accepted)

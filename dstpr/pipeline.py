@@ -27,12 +27,19 @@ class ParallelPreprocessingPipeline:
             
             if self.use_gpu:
                 device = "cuda"
+                torch.backends.cuda.matmul.allow_tf32 = True
+                torch.backends.cudnn.allow_tf32 = True
+
                 bi_encoder = SentenceTransformer(self.embedding_model, device=device)
                 bi_encoder.half()
+
                 cross_encoder = CrossEncoder(
-                    "cross-encoder/ms-marco-MiniLM-L-6-v2", device=device
+                    "cross-encoder/ms-marco-MiniLM-L-6-v2",
+                    device=device,
+                    automodel_args={"torch_dtype": torch.float16}
                 )
             else:
+                torch.set_num_threads(1)
                 device = "cpu"
                 bi_encoder = SentenceTransformer(self.embedding_model, device=device)
                 cross_encoder = CrossEncoder(
@@ -52,6 +59,9 @@ class ParallelPreprocessingPipeline:
             return ""
 
         sentences = clean_and_split_chunks(raw_text, self.profile)
+        if not sentences:
+            return ""
+        
         buckets = self.router.route_sentences(sentences)
 
         target_sentences = []
@@ -69,9 +79,7 @@ class ParallelPreprocessingPipeline:
 
     def _process_batch(self, batch: dict, threshold: float) -> dict:
         self._lazy_init_local_resources()
-        cleaned_documents = [
-            self._process_text_item(text, threshold) for text in batch["raw_text"]
-        ]
+        cleaned_documents = [self._process_text_item(text, threshold) for text in batch["raw_text"]]
         return {"cleaned_text": cleaned_documents}
 
     def process(self, texts: list[str], num_workers: int = None, threshold: float = 0.50) -> list[str]:
@@ -80,30 +88,19 @@ class ParallelPreprocessingPipeline:
 
         os.environ["TOKENIZERS_PARALLELISM"] = "false"
 
-        if self.use_gpu or (num_workers is not None and num_workers <= 1):
-            mode_desc = "GPU Mode" if self.use_gpu else "Sequential CPU Mode"
-            print(f"Processing {len(texts)} documents in {mode_desc}...")
-            
+        if self.use_gpu:
             self._lazy_init_local_resources()
             cleaned_documents = []
-
-            for i in tqdm(
-                range(0, len(texts), self.batch_size), 
-                desc=f"Filtering Documents ({mode_desc})"
-            ):
+            for i in tqdm(range(0, len(texts), self.batch_size), desc="GPU Batch Filtering"):
                 batch_texts = texts[i : i + self.batch_size]
                 for raw_text in batch_texts:
                     cleaned_documents.append(self._process_text_item(raw_text, threshold))
-
             return cleaned_documents
 
         if num_workers is None:
             num_workers = max(1, os.cpu_count() - 1)
 
-        print(f"Creating Dataset for {len(texts)} documents...")
         dataset = Dataset.from_dict({"raw_text": texts})
-
-        print(f"Executing parallel CPU pipeline via {num_workers} workers...")
         processed_dataset = dataset.map(
             self._process_batch,
             batched=True,

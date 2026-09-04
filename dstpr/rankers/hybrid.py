@@ -14,7 +14,7 @@ class HybridRanker:
         self.cross_encoder = (
             cross_encoder_model
             if cross_encoder_model
-            else CrossEncoder("cross-encoder/ms-marco-MiniLM-L-6-v2")
+            else CrossEncoder("cross-encoder/ms-marco-MiniLM-L6-v2")
         )
 
         with torch.inference_mode():
@@ -61,7 +61,6 @@ class HybridRanker:
         sentences: list[list[str]],
         high_certainty_threshold: float = 0.60,
         low_certainty_threshold: float = 0.20,
-        final_threshold: float = 0.40,
         batch_size: int = 512
     ) -> list[list[str]]:
         flat_candidates = []
@@ -108,6 +107,24 @@ class HybridRanker:
             )
 
         cross_keep_set = set()
+        if needs_cross:
+            primary_anchor = self.profile.positive_semantic_anchors[0]
+            cross_inputs = [[primary_anchor, sent] for sent in needs_cross]
+
+            cross_scores = self.cross_encoder.predict(
+                cross_inputs,
+                batch_size=batch_size,
+                show_progress_bar=False,
+                convert_to_tensor=True,
+            )
+
+            with torch.inference_mode():
+                survived_flags = (cross_scores >= 0.0).cpu().tolist()
+
+            cross_keep_set = set(
+                [sent for sent, keep in zip(needs_cross, survived_flags) if keep]
+            )
+
         surviving_mask = [False] * len(flat_candidates)
         for idx, is_auto in enumerate(auto_mask):
             if is_auto:

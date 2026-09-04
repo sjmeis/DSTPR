@@ -54,7 +54,7 @@ class ParallelPreprocessingPipeline:
                 )
 
                 cross_encoder = CrossEncoder(
-                    "cross-encoder/ms-marco-MiniLM-L-6-v2",
+                    "cross-encoder/ms-marco-MiniLM-L6-v2",
                     device="cuda",
                     model_kwargs={"dtype": dtype}
                 )
@@ -115,8 +115,7 @@ class ParallelPreprocessingPipeline:
 
         filtered_doc_sentences = self.ranker.rank_and_filter(
             sentences=doc_candidates,
-            batch_size=self.inference_batch_size,
-            final_threshold=threshold
+            batch_size=self.inference_batch_size
         )
 
         return [sanitize_outputs(sents, self.profile) for sents in filtered_doc_sentences]

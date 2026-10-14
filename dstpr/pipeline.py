@@ -47,13 +47,13 @@ class ParallelPreprocessingPipeline:
                 print(f"GPU Auto-Calibrated Batch Size: {self.inference_batch_size}")
 
                 dtype = torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float16
-                bi_encoder = SentenceTransformer(
+                self.bi_encoder = SentenceTransformer(
                     self.embedding_model,
                     device="cuda",
                     model_kwargs={"dtype": dtype}
                 )
 
-                cross_encoder = CrossEncoder(
+                self.cross_encoder = CrossEncoder(
                     "cross-encoder/ms-marco-MiniLM-L6-v2",
                     device="cuda",
                     model_kwargs={"dtype": dtype}
@@ -63,11 +63,11 @@ class ParallelPreprocessingPipeline:
                 self.bi_encoder = SentenceTransformer(self.embedding_model, device=device)
                 self.cross_encoder = CrossEncoder("cross-encoder/ms-marco-MiniLM-L-6-v2", device=device)
 
-            self.router = SemanticSectionRouter(profile=self.profile, model=bi_encoder)
+            self.router = SemanticSectionRouter(profile=self.profile, model=self.bi_encoder)
             self.ranker = HybridRanker(
                 profile=self.profile,
-                model=bi_encoder,
-                cross_encoder_model=cross_encoder,
+                model=self.bi_encoder,
+                cross_encoder_model=self.cross_encoder,
             )
             self._is_initialized = True
 

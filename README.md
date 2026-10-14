@@ -54,8 +54,8 @@ If you want to integrate specific pipeline layers directly into an existing work
 ```python
 from dstpr.cleaners import clean_and_split_chunks
 from dstpr.segmenters import SemanticSectionRouter
-from dstpr.rankers import HybridTaskRanker
-from sentence_transformers import Transformer, SentenceTransformer
+from dstpr.rankers import HybridRanker
+from sentence_transformers import SentenceTransformer
 
 embedding_model = SentenceTransformer("all-MiniLM-L6-v2")
 
@@ -70,7 +70,7 @@ buckets = router.route_sentences(sentences)
 target_sentences = buckets['CORE'] + buckets['REQUIREMENTS']
 
 # Grade and sort text features
-ranker = HybridRanker(model=shared_model)
+ranker = HybridRanker()
 final = ranker.rank_and_filter(target_sentences, bi_cutoff_pct=0.25, final_threshold=0.40)
 ```
 

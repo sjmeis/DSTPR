@@ -45,8 +45,7 @@ class SemanticSectionRouter:
 
     def route_sentences(
             self, 
-            sentences: list[str], 
-            windows: list[str],
+            sentences: list[str],
             doc_sentence_counts: list[int],
             min_confidence: float = 0.20,
             batch_size: int = 512

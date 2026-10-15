@@ -8,8 +8,6 @@ class DomainProfile:
     name: str
     global_stop_phrases: set[str] = field(default_factory=set)
     anchors: dict[str, str] = field(default_factory=dict)
-    default_section: str = "CORE"
-    target_sections: list[str] = field(default_factory=list)
 
     positive_semantic_anchors: list[str] = field(default_factory=list)
     negative_semantic_anchors: list[str] = field(default_factory=list)
@@ -40,11 +38,6 @@ class DomainProfile:
             raise ValueError("Profile name must be alphanumeric.")
         if not self.anchors:
             raise ValueError("DomainProfile must define at least one section anchor.")
-        if self.default_section not in self.anchors:
-            raise ValueError(f"Default section '{self.default_section}' must be one of the defined section anchors.")
-        for section in self.target_sections:
-            if section not in self.anchors:
-                raise ValueError(f"Target section '{section}' must match a key in section_anchors.")
         
     def save_to_json(self, target_dir: Path | str) -> Path:
         self.validate()

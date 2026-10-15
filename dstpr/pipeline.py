@@ -119,14 +119,14 @@ class ParallelPreprocessingPipeline:
 
         with torch.inference_mode():
             emb_map = {s: norm_unique[i] for i, s in enumerate(unique_sents)}
-            all_sent_embs = torch.stack([emb_map[s] for s in flat_sentences])
+            flat_embs = torch.stack([emb_map[s] for s in flat_sentences])
 
         filtered_doc_sentences = self.ranker.rank_and_filter(
-            flat_candidates=flat_sentences,
-            flat_cand_embs=all_sent_embs,
-            doc_cand_counts=doc_sentence_counts,
+            flat_sentences=flat_sentences,
+            flat_embs=flat_embs,
+            doc_sentence_counts=doc_sentence_counts,
             cross_prob_threshold=threshold,
-            batch_size=self.cross_batch_size
+            batch_size=self.cross_batch_size,
         )
 
         return [sanitize_outputs(sents, self.profile) for sents in filtered_doc_sentences]

@@ -2,16 +2,19 @@ import re
 import nltk
 from dstpr.profiles import DomainProfile
 
+INLINE_SPLIT_RE = re.compile(r'(?:[\•\·\■\*]|\(\d+\)|\b\d+\)|\;\s+(?=[A-Z]))')
+
 def clean_and_split_chunks(text: str, profile: DomainProfile, min_length: int = 15) -> list[str]:
     if not text or not isinstance(text, str):
         return []
 
-    if profile.raw_noise_regex:
-        text = re.sub(profile.raw_noise_regex, '', text, flags=re.IGNORECASE)
-    lines = [line.strip() for line in text.split("\n") if line.strip()]
+    if profile._raw_noise_re:
+        text = profile._raw_noise_re.sub(' ', text)
 
-    meta_matcher = re.compile(profile.metadata_line_regex, re.IGNORECASE) if profile.metadata_line_regex else None
-    
+    text = INLINE_SPLIT_RE.sub('\n', text)
+    lines = [line.strip() for line in text.split("\n") if line.strip()]
+    meta_matcher = profile._meta_line_re
+        
     normalized_chunks = []
     for line in lines:
         if meta_matcher and meta_matcher.search(line):
@@ -20,9 +23,8 @@ def clean_and_split_chunks(text: str, profile: DomainProfile, min_length: int = 
         if not line.endswith(('.', '!', '?', ';', ':')):
             # If it's short (< 6 words) and lacks punctuation, it's a header line, do not append
             if len(line.split()) < 6:
-                line = line + ":"
-            else:
-                line = line + "."
+                continue
+            line = line + "."
         normalized_chunks.append(line)
         
     normalized_text = " ".join(normalized_chunks)
@@ -33,11 +35,9 @@ def clean_and_split_chunks(text: str, profile: DomainProfile, min_length: int = 
     clean_sentences = []
     for sentence in sentences:
         sentence_clean = sentence.strip()
-        sentence_lower = sentence_clean.lower()
-        
         if len(sentence_clean) < min_length:
             continue
-        if profile.global_stop_phrases and any(phrase in sentence_lower for phrase in profile.global_stop_phrases):
+        if profile._stop_phrases_re and profile._stop_phrases_re.search(sentence_clean):
             continue
             
         clean_sentences.append(sentence_clean)

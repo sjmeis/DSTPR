@@ -1,6 +1,7 @@
 from dataclasses import dataclass, field, asdict
 import json
 from pathlib import Path
+import re
 
 @dataclass
 class DomainProfile:
@@ -20,12 +21,24 @@ class DomainProfile:
     metadata_line_regex: str | None = None
     junk_line_regex: str | None = None
 
+    def __post_init__(self):
+        self._raw_noise_re = re.compile(self.raw_noise_regex, re.IGNORECASE) if self.raw_noise_regex else None
+        self._meta_line_re = re.compile(self.metadata_line_regex, re.IGNORECASE) if self.metadata_line_regex else None
+        self._junk_line_re = re.compile(self.junk_line_regex, re.IGNORECASE) if self.junk_line_regex else None
+        self._action_kw_re = re.compile(self.action_keywords_regex, re.IGNORECASE) if self.action_keywords_regex else None
+        self._syntax_start_re = re.compile(self.syntax_start_pattern, re.IGNORECASE) if self.syntax_start_pattern else None
+        if self.global_stop_phrases:
+            pattern = "|".join(map(re.escape, self.global_stop_phrases))
+            self._stop_phrases_re = re.compile(rf"(?:{pattern})", re.IGNORECASE)
+        else:
+            self._stop_phrases_re = None
+
     def validate(self):
         if not self.positive_semantic_anchors:
             raise ValueError("DomainProfile must define at least one positive_semantic_anchor.")
-        if not self.name.isalnum():
-            raise ValueError("Profile name must be alphanumeric (no spaces or special characters).")
-        if not self.section_anchors:
+        if not self.name.replace(" ", "").replace("_", "").isalnum():
+            raise ValueError("Profile name must be alphanumeric.")
+        if not self.anchors:
             raise ValueError("DomainProfile must define at least one section anchor.")
         if self.default_section not in self.anchors:
             raise ValueError(f"Default section '{self.default_section}' must be one of the defined section anchors.")
@@ -75,12 +88,12 @@ JOB_POSTING_PROFILE = DomainProfile(
     default_section="CORE",
     target_sections=['CORE', 'REQUIREMENTS'],
     positive_semantic_anchors=[
-        "execute daily responsibilities, manage operational workflows, deliver projects, and accomplish work assignments",
-        "design, build, develop, and maintain technical systems, codebases, software, or infrastructure",
-        "analyze data, conduct research, prepare comprehensive reports, formulate budgets, and monitor key metrics",
-        "collaborate with cross-functional teams, communicate with stakeholders, and partner across departments",
-        "ensure regulatory compliance, perform audits or inspections, manage inventory, and deliver service solutions",
-        "lead teams, assign tasks to staff, direct project timelines, and manage program resources"
+        "What are the core daily duties, responsibilities, and operational tasks performed in this role?",
+        "Responsible for designing, building, developing, and maintaining technical systems, software, or equipment.",
+        "Performs data analysis, conducts research, prepares reports, formulates budgets, and monitors program metrics.",
+        "Collaborates with cross-functional teams, advises stakeholders, and coordinates activities across departments.",
+        "Ensures regulatory compliance, performs inspections or clinical care, manages inventory, and delivers services.",
+        "Supervises staff, assigns work to subordinates, leads projects, and manages organizational resources."
     ],
     negative_semantic_anchors=[
         "company history, corporate mission statement, organizational culture, workplace values, company overview",

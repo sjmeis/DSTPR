@@ -74,7 +74,6 @@ class ParallelPreprocessingPipeline:
     def _cpu_preprocess_chunk(self, raw_docs: list[str]) -> dict:
         doc_sentence_counts = []
         flat_sentences = []
-        flat_windows = []
 
         for raw_text in raw_docs:
             if not raw_text or not isinstance(raw_text, str):
@@ -86,36 +85,32 @@ class ParallelPreprocessingPipeline:
             doc_sentence_counts.append(len(sents))
             flat_sentences.extend(sents)
 
-            for i in range(n_sents):
-                window = " ".join(sents[max(0, i - 1) : min(n_sents, i + 2)])
-                flat_windows.append(window)
-
         return {
             "doc_sentence_counts": doc_sentence_counts,
             "flat_sentences": flat_sentences,
-            "flat_windows": flat_windows,
             "raw_docs_count": len(raw_docs)
         }
 
     def _gpu_execution_pass(self, prep_data: dict, threshold: float) -> list[str]:
         flat_sentences = prep_data["flat_sentences"]
-        flat_windows = prep_data["flat_windows"]
         doc_sentence_counts = prep_data["doc_sentence_counts"]
         raw_docs_count = prep_data["raw_docs_count"]
 
         if not flat_sentences:
             return [""] * raw_docs_count
 
-        doc_candidates = self.router.route_sentences(
+        flat_candidates, flat_cand_embs, doc_cand_counts = self.router.route_sentences(
             sentences=flat_sentences,
-            windows=flat_windows,
             doc_sentence_counts=doc_sentence_counts,
             batch_size=self.inference_batch_size,
         )
 
         filtered_doc_sentences = self.ranker.rank_and_filter(
-            sentences=doc_candidates,
-            batch_size=self.inference_batch_size
+            flat_candidates=flat_candidates,
+            flat_cand_embs=flat_cand_embs,
+            doc_cand_counts=doc_cand_counts,
+            cross_prob_threshold=threshold,
+            batch_size=self.inference_batch_size,
         )
 
         return [sanitize_outputs(sents, self.profile) for sents in filtered_doc_sentences]

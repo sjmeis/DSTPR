@@ -54,39 +54,46 @@ class SemanticSectionRouter:
         if not sentences:
             return [[] for _ in doc_sentence_counts]
 
-        window_embs = self._encode_sorted(windows, batch_size=batch_size) 
+        unique_sents = list(dict.fromkeys(sentences))
+        norm_unique = self._encode_sorted(unique_sents, batch_size=batch_size)
 
         with torch.inference_mode():
+            emb_map = {s: norm_unique[i] for i, s in enumerate(unique_sents)}
+            sent_embs = torch.stack([emb_map[s] for s in sentences])
+
+            # 2. Compute 3-sentence context windows in VRAM via 1D avg pooling (0ms model cost!)
+            padded = torch.nn.functional.pad(sent_embs.unsqueeze(0).transpose(1, 2), (1, 1), mode="replicate")
+            window_embs = torch.nn.functional.avg_pool1d(padded, kernel_size=3, stride=1).transpose(1, 2).squeeze(0)
+            window_embs = torch.nn.functional.normalize(window_embs, p=2, dim=1)
+
             sim_sections = torch.matmul(window_embs, self.anchor_embeddings.T)
             best_scores, best_indices = torch.max(sim_sections, dim=1)
 
             confident_mask = best_scores >= min_confidence
             fallback_tensor = torch.full_like(best_indices, self.default_idx)
-            routed_indices = torch.where(
-                confident_mask, best_indices, fallback_tensor
-            ).cpu().tolist()
+            routed_indices = torch.where(confident_mask, best_indices, fallback_tensor).cpu().tolist()
 
-        target_section_set = set(self.profile.target_sections)
-        doc_candidates = []
+        target_idx_set = {self.section_keys.index(k) for k in self.profile.target_sections if k in self.section_keys}
+        flat_candidates = []
+        keep_emb_indices = []
+        doc_cand_counts = []
         curr_offset = 0
 
         for count in doc_sentence_counts:
             if count == 0:
-                doc_candidates.append([])
+                doc_cand_counts.append(0)
                 continue
 
-            doc_sents = sentences[curr_offset : curr_offset + count]
-            doc_secs = [
-                self.section_keys[idx]
-                for idx in routed_indices[curr_offset : curr_offset + count]
+            doc_indices = [
+                curr_offset + i for i in range(count) 
+                if routed_indices[curr_offset + i] in target_idx_set
             ]
+            if len(doc_indices) < min(3, count):
+                doc_indices = list(range(curr_offset, curr_offset + count))
 
-            targets = [s for s, sec in zip(doc_sents, doc_secs) if sec in target_section_set]
-
-            if not targets:
-                targets = doc_sents
-
-            doc_candidates.append(targets)
+            doc_cand_counts.append(len(doc_indices))
+            keep_emb_indices.extend(doc_indices)
+            flat_candidates.extend([sentences[i] for i in doc_indices])
             curr_offset += count
 
-        return doc_candidates
+        return flat_candidates, sent_embs[keep_emb_indices], doc_cand_counts

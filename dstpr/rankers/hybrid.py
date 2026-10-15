@@ -58,79 +58,69 @@ class HybridRanker:
 
     def rank_and_filter(
         self,
-        sentences: list[list[str]],
-        high_certainty_threshold: float = 0.60,
+        flat_candidates: list[str],
+        flat_cand_embs: torch.Tensor,
+        doc_cand_counts: list[int],
+        high_certainty_threshold: float = 0.40,
         low_certainty_threshold: float = 0.20,
+        cross_prob_threshold: float = 0.30,
+        min_fallback_sentences: int = 3,
         batch_size: int = 512
     ) -> list[list[str]]:
-        flat_candidates = []
-        doc_cand_counts = []
-        for c_list in sentences:
-            doc_cand_counts.append(len(c_list))
-            flat_candidates.extend(c_list)
-
         if not flat_candidates:
-            return [[] for _ in sentences]
+            return [[] for _ in doc_cand_counts]
 
-        unique_candidates = list(dict.fromkeys(flat_candidates))
-        norm_unique = self._encode_sorted(unique_candidates, batch_size=batch_size)
+        action_re = self.profile._action_kw_re
+        if action_re:
+            lexical_boost = torch.tensor(
+                [0.06 if action_re.search(s) else 0.0 for s in flat_candidates],
+                dtype=flat_cand_embs.dtype,
+                device=flat_cand_embs.device
+            )
+        else:
+            lexical_boost = 0.0
 
         with torch.inference_mode():
-            emb_map = {s: norm_unique[i] for i, s in enumerate(unique_candidates)}
-            flat_cand_embs = torch.stack([emb_map[s] for s in flat_candidates])
-
             pos_sim = torch.matmul(flat_cand_embs, self.pos_anchors.T)
             max_pos, _ = torch.max(pos_sim, dim=1)
 
             if self.neg_anchors is not None:
                 neg_sim = torch.matmul(flat_cand_embs, self.neg_anchors.T)
                 max_neg, _ = torch.max(neg_sim, dim=1)
-                net_scores = max_pos - (0.5 * max_neg)
+                # Only penalize when negative similarity is genuinely high (> 0.30)
+                neg_penalty = torch.clamp(max_neg - 0.30, min=0.0) * 0.6
+                net_scores = max_pos - neg_penalty + lexical_boost
             else:
-                net_scores = max_pos
+                net_scores = max_pos + lexical_boost
 
-            score_min, score_max = net_scores.min().item(), net_scores.max().item()
-            if (score_max - score_min) > 1e-6:
-                norm_scores = (net_scores - score_min) / (score_max - score_min)
-            else:
-                norm_scores = net_scores
+            auto_mask = (net_scores >= high_certainty_threshold).cpu().tolist()
+            cross_mask = ((net_scores >= low_certainty_threshold) & (net_scores < high_certainty_threshold)).cpu().tolist()
+            net_scores_cpu = net_scores.cpu().tolist()
 
-            auto_mask = (norm_scores >= high_certainty_threshold).cpu().tolist()
-            cross_mask = (
-                (norm_scores >= low_certainty_threshold)
-                & (norm_scores < high_certainty_threshold)
-            ).cpu().tolist()
-            needs_cross = list(
-                dict.fromkeys(
-                    [s for s, flag in zip(flat_candidates, cross_mask) if flag]
-                )
-            )
-
+        needs_cross = list(dict.fromkeys([s for s, flag in zip(flat_candidates, cross_mask) if flag]))
         cross_keep_set = set()
         if needs_cross:
+            needs_cross_sorted = sorted(needs_cross, key=len)
             primary_anchor = self.profile.positive_semantic_anchors[0]
-            cross_inputs = [[primary_anchor, sent] for sent in needs_cross]
+            cross_inputs = [[primary_anchor, sent] for sent in needs_cross_sorted]
 
             cross_scores = self.cross_encoder.predict(
                 cross_inputs,
                 batch_size=batch_size,
                 show_progress_bar=False,
-                convert_to_tensor=True,
+                convert_to_tensor=True
             )
 
             with torch.inference_mode():
-                survived_flags = (cross_scores >= 0.0).cpu().tolist()
+                cross_probs = torch.sigmoid(cross_scores)
+                survived_flags = (cross_probs >= cross_prob_threshold).cpu().tolist()
 
-            cross_keep_set = set(
-                [sent for sent, keep in zip(needs_cross, survived_flags) if keep]
-            )
+            cross_keep_set = {sent for sent, keep in zip(needs_cross, survived_flags) if keep}
 
-        surviving_mask = [False] * len(flat_candidates)
-        for idx, is_auto in enumerate(auto_mask):
-            if is_auto:
-                surviving_mask[idx] = True
-            elif cross_mask[idx] and (flat_candidates[idx] in cross_keep_set):
-                surviving_mask[idx] = True
+        surviving_mask = [
+            is_auto or (is_cross and (flat_candidates[idx] in cross_keep_set))
+            for idx, (is_auto, is_cross) in enumerate(zip(auto_mask, cross_mask))
+        ]
 
         filtered_docs = []
         c_offset = 0
@@ -141,7 +131,21 @@ class HybridRanker:
 
             doc_pool = flat_candidates[c_offset : c_offset + c_count]
             doc_mask = surviving_mask[c_offset : c_offset + c_count]
-            filtered_docs.append([sent for sent, keep in zip(doc_pool, doc_mask) if keep])
+            kept = [sent for sent, keep in zip(doc_pool, doc_mask) if keep]
+
+            if not kept and min_fallback_sentences > 0:
+                doc_scores = net_scores_cpu[c_offset : c_offset + c_count]
+                # Rank indices by score descending, keep top K that have at least > 0.10 score
+                ranked_local_idxs = sorted(
+                    range(c_count), key=lambda i: doc_scores[i], reverse=True
+                )
+                rescued_idxs = sorted([
+                    i for i in ranked_local_idxs[:min_fallback_sentences]
+                    if doc_scores[i] > 0.10
+                ])
+                kept = [doc_pool[i] for i in rescued_idxs]
+
+            filtered_docs.append(kept)
             c_offset += c_count
 
         return filtered_docs

@@ -10,12 +10,8 @@ class HybridRanker:
         cross_encoder_model: CrossEncoder = None,
     ):
         self.profile = profile
-        self.model = model if model else SentenceTransformer("all-MiniLM-L6-v2")
-        self.cross_encoder = (
-            cross_encoder_model
-            if cross_encoder_model
-            else CrossEncoder("cross-encoder/ms-marco-MiniLM-L6-v2")
-        )
+        self.model = model
+        self.cross_encoder = cross_encoder_model
 
         with torch.inference_mode():
             pos_raw = self.model.encode(
@@ -58,94 +54,136 @@ class HybridRanker:
 
     def rank_and_filter(
         self,
-        flat_candidates: list[str],
-        flat_cand_embs: torch.Tensor,
-        doc_cand_counts: list[int],
-        high_certainty_threshold: float = 0.40,
-        low_certainty_threshold: float = 0.20,
+        flat_sentences: list[str],
+        flat_embs: torch.Tensor,
+        doc_sentence_counts: list[int],
+        margin_auto_threshold: float = 0.08,
+        margin_cross_threshold: float = -0.05,
+        pos_absolute_floor: float = 0.30,
+        action_boost_margin: float = 0.06,
         cross_prob_threshold: float = 0.30,
-        min_fallback_sentences: int = 3,
+        min_doc_sentences: int = 3,
         batch_size: int = 512
     ) -> list[list[str]]:
-        if not flat_candidates:
-            return [[] for _ in doc_cand_counts]
+        if not flat_sentences:
+            return [[] for _ in doc_sentence_counts]
 
         action_re = self.profile._action_kw_re
-        if action_re:
-            lexical_boost = torch.tensor(
-                [0.06 if action_re.search(s) else 0.0 for s in flat_candidates],
-                dtype=flat_cand_embs.dtype,
-                device=flat_cand_embs.device
-            )
-        else:
-            lexical_boost = 0.0
+        syntax_re = self.profile._syntax_start_re
+
+        has_lexical_signal = [
+            bool((action_re and action_re.search(s)) or (syntax_re and syntax_re.search(s)))
+            for s in flat_sentences
+        ]
 
         with torch.inference_mode():
-            pos_sim = torch.matmul(flat_cand_embs, self.pos_anchors.T)
-            max_pos, _ = torch.max(pos_sim, dim=1)
+            pos_sim = torch.matmul(flat_embs, self.pos_anchors.T)
+            max_pos, best_pos_idx = torch.max(pos_sim, dim=1)
 
             if self.neg_anchors is not None:
-                neg_sim = torch.matmul(flat_cand_embs, self.neg_anchors.T)
+                neg_sim = torch.matmul(flat_embs, self.neg_anchors.T)
                 max_neg, _ = torch.max(neg_sim, dim=1)
-                # Only penalize when negative similarity is genuinely high (> 0.30)
-                neg_penalty = torch.clamp(max_neg - 0.30, min=0.0) * 0.6
-                net_scores = max_pos - neg_penalty + lexical_boost
             else:
-                net_scores = max_pos + lexical_boost
+                max_neg = torch.zeros_like(max_pos)
 
-            auto_mask = (net_scores >= high_certainty_threshold).cpu().tolist()
-            cross_mask = ((net_scores >= low_certainty_threshold) & (net_scores < high_certainty_threshold)).cpu().tolist()
-            net_scores_cpu = net_scores.cpu().tolist()
+            contrast_margin = max_pos - max_neg
 
-        needs_cross = list(dict.fromkeys([s for s, flag in zip(flat_candidates, cross_mask) if flag]))
+            if any(has_lexical_signal):
+                lexical_mask = torch.tensor(
+                    has_lexical_signal, dtype=torch.bool, device=flat_embs.device
+                )
+                contrast_margin = torch.where(
+                    lexical_mask,
+                    contrast_margin + action_boost_margin,
+                    contrast_margin,
+                )
+
+            auto_mask = (contrast_margin >= margin_auto_threshold) & (max_pos >= pos_absolute_floor)
+            cross_mask = (
+                (~auto_mask)
+                & (
+                    (contrast_margin >= margin_cross_threshold)
+                    | (max_pos >= (pos_absolute_floor + 0.05))
+                )
+                & (max_pos >= 0.25)
+            )
+            auto_mask_list = auto_mask.cpu().tolist()
+            cross_mask_list = cross_mask.cpu().tolist()
+            contrast_margin_list = contrast_margin.cpu().tolist()
+            max_pos_list = max_pos.cpu().tolist()
+            best_pos_indices = best_pos_idx.cpu().tolist()
+
+        cross_pair_map = {}
+        for s, is_cross, a_idx in zip(flat_sentences, cross_mask_list, best_pos_indices):
+            if is_cross and s not in cross_pair_map:
+                cross_pair_map[s] = self.profile.positive_semantic_anchors[0]
+
         cross_keep_set = set()
-        if needs_cross:
-            needs_cross_sorted = sorted(needs_cross, key=len)
-            primary_anchor = self.profile.positive_semantic_anchors[0]
-            cross_inputs = [[primary_anchor, sent] for sent in needs_cross_sorted]
+        if cross_pair_map:
+            needs_cross_sorted = sorted(cross_pair_map.keys(), key=len)
+            cross_inputs = [[cross_pair_map[sent], sent] for sent in needs_cross_sorted]
 
             cross_scores = self.cross_encoder.predict(
                 cross_inputs,
                 batch_size=batch_size,
                 show_progress_bar=False,
-                convert_to_tensor=True
+                convert_to_tensor=True,
             )
 
             with torch.inference_mode():
                 cross_probs = torch.sigmoid(cross_scores)
                 survived_flags = (cross_probs >= cross_prob_threshold).cpu().tolist()
 
-            cross_keep_set = {sent for sent, keep in zip(needs_cross, survived_flags) if keep}
+            cross_keep_set = {
+                sent for sent, keep in zip(needs_cross_sorted, survived_flags) if keep
+            }
 
         surviving_mask = [
-            is_auto or (is_cross and (flat_candidates[idx] in cross_keep_set))
-            for idx, (is_auto, is_cross) in enumerate(zip(auto_mask, cross_mask))
+            is_auto or (is_cross and (flat_sentences[idx] in cross_keep_set))
+            for idx, (is_auto, is_cross) in enumerate(zip(auto_mask_list, cross_mask_list))
         ]
 
         filtered_docs = []
         c_offset = 0
-        for c_count in doc_cand_counts:
-            if c_count == 0:
+
+        for count in doc_sentence_counts:
+            if count == 0:
                 filtered_docs.append([])
                 continue
 
-            doc_pool = flat_candidates[c_offset : c_offset + c_count]
-            doc_mask = surviving_mask[c_offset : c_offset + c_count]
-            kept = [sent for sent, keep in zip(doc_pool, doc_mask) if keep]
+            doc_sents = flat_sentences[c_offset : c_offset + count]
+            doc_mask = surviving_mask[c_offset : c_offset + count]
+            kept = [s for s, keep in zip(doc_sents, doc_mask) if keep]
 
-            if not kept and min_fallback_sentences > 0:
-                doc_scores = net_scores_cpu[c_offset : c_offset + c_count]
-                # Rank indices by score descending, keep top K that have at least > 0.10 score
-                ranked_local_idxs = sorted(
-                    range(c_count), key=lambda i: doc_scores[i], reverse=True
-                )
-                rescued_idxs = sorted([
-                    i for i in ranked_local_idxs[:min_fallback_sentences]
-                    if doc_scores[i] > 0.10
-                ])
-                kept = [doc_pool[i] for i in rescued_idxs]
+            if len(kept) < min(min_doc_sentences, count):
+                doc_margins = contrast_margin_list[c_offset : c_offset + count]
+                doc_pos = max_pos_list[c_offset : c_offset + count]
+
+                # Combined quality score: positive similarity + contrastive margin
+                doc_scores = [p + m for p, m in zip(doc_pos, doc_margins)]
+
+                ranked_indices = sorted(range(count), key=lambda i: doc_scores[i], reverse=True)
+
+                rescued_indices = set()
+                for idx in ranked_indices:
+                    if len(rescued_indices) >= min_doc_sentences:
+                        break
+                    if doc_margins[idx] >= -0.02 or has_lexical_signal[c_offset + idx]:
+                        rescued_indices.add(idx)
+
+                # if there is a sharp drop in scores, stop taking more
+                if len(ranked_indices) >= 4:
+                    top_score = doc_scores[ranked_indices[0]]
+                    for idx in ranked_indices[len(rescued_indices):]:
+                        if doc_scores[idx] < (0.60 * top_score) or doc_margins[idx] < -0.05:
+                            break
+                        rescued_indices.add(idx)
+
+                current_kept_indices = {i for i, keep in enumerate(doc_mask) if keep}
+                final_indices = sorted(current_kept_indices | rescued_indices)
+                kept = [doc_sents[i] for i in final_indices]
 
             filtered_docs.append(kept)
-            c_offset += c_count
+            c_offset += count
 
         return filtered_docs

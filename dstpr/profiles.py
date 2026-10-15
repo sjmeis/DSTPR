@@ -80,13 +80,6 @@ JOB_POSTING_PROFILE = DomainProfile(
     raw_noise_regex=r'(?:created\s+with\s+sketch|-[a-z0-9]+-icon|https?://\S+|www\.\S+|help\s+summary|help\s+duties)',
     metadata_line_regex=r'^(?:appointment|work\ schedule|job\ family|series|supervisory\ status|announcement\ number|control\ number|pay\ scale|relocation|travel\ required)[\:\s]',
     junk_line_regex=r'(?:created\ with\ sketch|appointment\ type|work\ schedule|announcement\ number|control\ number|job\ family|help\ this\ job)',
-    anchors={
-        'CORE': "core job duties, daily responsibilities, tasks, project assignments, what you will build, manage, and execute on the job",
-        'REQUIREMENTS': "candidate qualifications, required experience, required skills, degrees, certifications, hiring criteria, proficiencies",
-        'BOILERPLATE': "company overview, culture, history, mission statement, office locations, perks and benefits, legal disclaimers, application instructions"
-    },
-    default_section="CORE",
-    target_sections=['CORE', 'REQUIREMENTS'],
     positive_semantic_anchors=[
         "What are the core daily duties, responsibilities, and operational tasks performed in this role?",
         "Responsible for designing, building, developing, and maintaining technical systems, software, or equipment.",

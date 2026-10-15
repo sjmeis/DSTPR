@@ -48,7 +48,8 @@ class ParallelPreprocessingPipeline:
         
         self.router = None
         self.ranker = None
-        self.inference_batch_size = 512
+        self.bi_batch_size = 512
+        self.cross_batch_size = 256
         self._is_initialized = False
 
     def _lazy_init_resources(self):
@@ -79,7 +80,6 @@ class ParallelPreprocessingPipeline:
             self.bi_batch_size, self.cross_batch_size = get_optimal_gpu_batch_size()
             print(f"Auto-Calibrated Batch Size: Bi | {self.bi_batch_size}, Cross | {self.cross_batch_size}")
 
-            self.router = SemanticSectionRouter(profile=self.profile, model=self.bi_encoder)
             self.ranker = HybridRanker(
                 profile=self.profile,
                 model=self.bi_encoder,
@@ -114,16 +114,17 @@ class ParallelPreprocessingPipeline:
         if not flat_sentences:
             return [""] * raw_docs_count
 
-        flat_candidates, flat_cand_embs, doc_cand_counts = self.router.route_sentences(
-            sentences=flat_sentences,
-            doc_sentence_counts=doc_sentence_counts,
-            batch_size=self.bi_batch_size
-        )
+        unique_sents = list(dict.fromkeys(flat_sentences))
+        norm_unique = self.ranker._encode_sorted(unique_sents, batch_size=self.bi_batch_size)
+
+        with torch.inference_mode():
+            emb_map = {s: norm_unique[i] for i, s in enumerate(unique_sents)}
+            all_sent_embs = torch.stack([emb_map[s] for s in flat_sentences])
 
         filtered_doc_sentences = self.ranker.rank_and_filter(
-            flat_candidates=flat_candidates,
-            flat_cand_embs=flat_cand_embs,
-            doc_cand_counts=doc_cand_counts,
+            flat_candidates=flat_sentences,
+            flat_cand_embs=all_sent_embs,
+            doc_cand_counts=doc_sentence_counts,
             cross_prob_threshold=threshold,
             batch_size=self.cross_batch_size
         )

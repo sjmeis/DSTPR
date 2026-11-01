@@ -1,14 +1,22 @@
 import sys
 import spacy
 from sentence_transformers import SentenceTransformer, CrossEncoder
+from wtpsplit import WtP
 
 def setup_resources(force_redownload: bool = False):
     print("=========================================")
     print("   Initializing Pipeline Resources       ")
     print("=========================================\n")
 
-    bi_model_name = "all-MiniLM-L6-v2"
-    print(f"1/3 Loading Bi-Encoder: '{bi_model_name}'...")
+    print("Loading Segment-Any-Text (SaT) lightweight model: 'sat-3l-sm'...")
+    try:
+        WtP("sat-3l-sm")
+        print("✅ SaT 'sat-3l-sm' model is ready.")
+    except Exception as e:
+        print(f"❌ Failed downloading SaT model: {e}", file=sys.stderr)
+
+    bi_model_name = "BAAI/bge-small-en-v1.5"
+    print(f"Loading Bi-Encoder: '{bi_model_name}'...")
     try:
         # SentenceTransformers checks the local cache folder natively
         SentenceTransformer(bi_model_name)
@@ -18,7 +26,7 @@ def setup_resources(force_redownload: bool = False):
 
     print("-" * 40)
 
-    cross_model_name = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    cross_model_name = "BAAI/bge-reranker-base"
     print(f"Loading Cross-Encoder: '{cross_model_name}'...")
     try:
         CrossEncoder(cross_model_name)

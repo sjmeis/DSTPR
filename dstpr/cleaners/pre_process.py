@@ -1,45 +1,41 @@
 import re
-import nltk
 from dstpr.profiles import DomainProfile
 
 INLINE_SPLIT_RE = re.compile(r'(?:[\•\·\■\*]|\(\d+\)|\b\d+\)|\;\s+(?=[A-Z]))')
 
-def clean_and_split_chunks(text: str, profile: DomainProfile, min_length: int = 15) -> list[str]:
+def normalize_raw_document(text: str, profile: DomainProfile) -> str:
+    """
+    Lightweight CPU cleaning prior to SaT segmentation.
+    Strips raw noise, metadata lines, and standardizes spacing.
+    """
     if not text or not isinstance(text, str):
-        return []
+        return ""
 
     if profile._raw_noise_re:
         text = profile._raw_noise_re.sub(' ', text)
 
     text = INLINE_SPLIT_RE.sub('\n', text)
+
     lines = [line.strip() for line in text.split("\n") if line.strip()]
     meta_matcher = profile._meta_line_re
-        
-    normalized_chunks = []
+
+    cleaned_lines = []
     for line in lines:
         if meta_matcher and meta_matcher.search(line):
             continue
+        cleaned_lines.append(line)
 
-        if not line.endswith(('.', '!', '?', ';', ':')):
-            # If it's short (< 6 words) and lacks punctuation, it's a header line, do not append
-            if len(line.split()) < 6:
-                continue
-            line = line + "."
-        normalized_chunks.append(line)
-        
-    normalized_text = " ".join(normalized_chunks)
-    normalized_text = re.sub(r'([a-z])\.([A-Z])', r'\1. \2', normalized_text)
-    
-    sentences = nltk.sent_tokenize(normalized_text)
-    
+    return "\n".join(cleaned_lines)
+
+
+def filter_clean_sentences(sentences: list[str], profile: DomainProfile, min_length: int = 15) -> list[str]:
+    """Filters out sub-length fragments and stop phrases after SaT splitting."""
     clean_sentences = []
-    for sentence in sentences:
-        sentence_clean = sentence.strip()
-        if len(sentence_clean) < min_length:
+    for s in sentences:
+        s_clean = s.strip()
+        if len(s_clean) < min_length:
             continue
-        if profile._stop_phrases_re and profile._stop_phrases_re.search(sentence_clean):
+        if profile._stop_phrases_re and profile._stop_phrases_re.search(s_clean):
             continue
-            
-        clean_sentences.append(sentence_clean)
-        
+        clean_sentences.append(s_clean)
     return clean_sentences

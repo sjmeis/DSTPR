@@ -2,26 +2,26 @@ import os
 import torch
 from tqdm.auto import tqdm
 from concurrent.futures import ThreadPoolExecutor
-from datasets import Dataset
 from sentence_transformers import SentenceTransformer, CrossEncoder
-from dstpr.cleaners.pre_process import clean_and_split_chunks
+from dstpr.cleaners.pre_process import normalize_raw_document
 from dstpr.cleaners.post_process import sanitize_outputs
-from dstpr.segmenters.section_split import SemanticSectionRouter
+from dstpr.cleaners.sat_splitter import BatchedSaTSplitter
 from dstpr.rankers.hybrid import HybridRanker
 from dstpr.profiles import DomainProfile
 
 def get_optimal_gpu_batch_size(target_vram_ratio: float = 0.75) -> int:
     if not torch.cuda.is_available():
-        return 64, 32
+        return 64, 16
     device = torch.cuda.current_device()
     free_bytes, _ = torch.cuda.mem_get_info(device)
     free_mb = free_bytes / (1024 ** 2)
     usable_mb = free_mb * target_vram_ratio
 
-    # Single-sentence Bi-Encoder: ~1.2 MB peak per sample (L <= 40)
-    ideal_bi = int(usable_mb / 1.2)
-    # Paired-input Cross-Encoder: ~4.5 MB peak per sample (L <= 128)
-    ideal_cross = int(usable_mb / 4.5)
+    # BAAI/bge-small-en-v1.5 (33M params, L <= 64): ~1.5 MB peak per sample in FP16
+    ideal_bi = int(usable_mb / 1.5)
+
+    # BAAI/bge-reranker-base (110M params, L <= 128 paired): ~16 MB peak per sample in FP16
+    ideal_cross = int(usable_mb / 16.0)
 
     def snap_pow2(val: int, min_val: int, max_val: int) -> int:
         if val <= min_val:
@@ -30,14 +30,14 @@ def get_optimal_gpu_batch_size(target_vram_ratio: float = 0.75) -> int:
         return 1 << (val.bit_length() - 1)
 
     bi_batch = snap_pow2(ideal_bi, min_val=128, max_val=2048)
-    cross_batch = snap_pow2(ideal_cross, min_val=64, max_val=512)
+    cross_batch = snap_pow2(ideal_cross, min_val=32, max_val=256)
 
     return bi_batch, cross_batch
 
 class ParallelPreprocessingPipeline:
     def __init__(self, profile: DomainProfile, doc_chunk_size: int = 100, 
-                 embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2", 
-                 cross_model: str = "cross-encoder/ms-marco-MiniLM-L-6-v2", 
+                 embedding_model: str = "BAAI/bge-small-en-v1.5", 
+                 cross_model: str = "BAAI/bge-reranker-base", 
                  use_gpu: bool = False
         ):
         self.profile = profile
@@ -45,17 +45,23 @@ class ParallelPreprocessingPipeline:
         self.embedding_model = embedding_model
         self.cross_model = cross_model
         self.use_gpu = use_gpu and torch.cuda.is_available()
-        
+
+        self.sat_splitter = None
         self.router = None
         self.ranker = None
         self.bi_batch_size = 512
-        self.cross_batch_size = 256
+        self.cross_batch_size = 128
         self._is_initialized = False
 
     def _lazy_init_resources(self):
         if not self._is_initialized:
             torch.set_grad_enabled(False)
             device = "cuda" if self.use_gpu else "cpu"
+
+            self.sat_splitter = BatchedSaTSplitter(
+                model_name="sat-3l-sm", 
+                device="cuda" if self.use_gpu else "cpu"
+            )
 
             if self.use_gpu:
                 torch.backends.cuda.matmul.allow_tf32 = True
@@ -88,31 +94,27 @@ class ParallelPreprocessingPipeline:
             self._is_initialized = True
 
     def _cpu_preprocess_chunk(self, raw_docs: list[str]) -> dict:
-        doc_sentence_counts = []
+        return [normalize_raw_document(doc, self.profile) for doc in raw_docs]
+
+    def _gpu_execution_pass(self, normalized_docs: list[str], threshold: float) -> list[str]:
+        if not any(normalized_docs):
+            return [""] * len(normalized_docs)
+
+        doc_sentence_lists = self.sat_splitter.split_two_pass(
+            cleaned_docs=normalized_docs,
+            profile=self.profile,
+            batch_size=self.bi_batch_size,
+            min_length=15
+        )
+
         flat_sentences = []
-
-        for raw_text in raw_docs:
-            if not raw_text or not isinstance(raw_text, str):
-                doc_sentence_counts.append(0)
-                continue
-
-            sents = clean_and_split_chunks(raw_text, self.profile)
+        doc_sentence_counts = []
+        for sents in doc_sentence_lists:
             doc_sentence_counts.append(len(sents))
             flat_sentences.extend(sents)
 
-        return {
-            "doc_sentence_counts": doc_sentence_counts,
-            "flat_sentences": flat_sentences,
-            "raw_docs_count": len(raw_docs)
-        }
-
-    def _gpu_execution_pass(self, prep_data: dict, threshold: float) -> list[str]:
-        flat_sentences = prep_data["flat_sentences"]
-        doc_sentence_counts = prep_data["doc_sentence_counts"]
-        raw_docs_count = prep_data["raw_docs_count"]
-
         if not flat_sentences:
-            return [""] * raw_docs_count
+            return [""] * len(normalized_docs)
 
         unique_sents = list(dict.fromkeys(flat_sentences))
         norm_unique = self.ranker._encode_sorted(unique_sents, batch_size=self.bi_batch_size)

@@ -12,10 +12,11 @@ This package strips away boilerplate, disclaimers, and application instructions 
 
 Instead of running heavy transformer models over every sentence in a document, `DSTPR` pipes documents through progressively stricter layers:
 
-1. **Heuristic Cleansing & Tokenization:** Uses `PySBD` (Python Sentence Boundary Disambiguation) paired with regular expressions to fix punctuation caused by flattening, then filters out sentences containing stop phrases.
-2. **Semantic Section Routing:** Utilizes a lightweight encoder (Default: `all-MiniLM-L6-v2`) to dynamically find structural transitions (i.e., headers) in input texts.
-3. **Hybrid Ranking:** Scores remaining sentences using a combination of **Semantics** (cosine similarity to anchors) and **Lexical Syntax** (regex- and POS-supported detection).
-4. **Parallel Execution Engine:** Wraps the entire pipeline inside efficient datasets to allow for batch processing at scale, with CPU or GPU.
+1. **Heuristic Cleansing & Tokenization:** Breaks unformatted text, inline bullets, and run-on paragraphs into clean lines. Also applies pre-compiled regex stop phrase searches.
+2. **Contrastive Margin Ranking:** Computes relative margin scores combined with syntactic keyword augmentation.
+3. **Cross-Encoder Ranking:** Routes only borderline sentences through a cross-encoder supported by profile-defined anchors, avoiding false negatives.
+4. **Document-Level Adaptive Rescue:** Prevents empty document outputs by adaptively rescuing the highest-scoring contrastive sentences in their original document.
+5. **Parallel Execution:** Overlaps CPU tokenization with GPU compute via background execution pools.
 
 ---
 
@@ -27,6 +28,14 @@ To install the package, simply run
 pip install dstpr
 ```
 
+To initialize models and download required linguistic resource dependencies:
+
+```python
+from dstpr.utils.setup import setup_resources
+setup_resources()
+```
+
+
 ## Usage
 
 ### High-Throughput Batch Processing
@@ -36,7 +45,11 @@ This is the recommended approach for large-scale data pipelines.
 ```python
 from dstpr import ParallelPreprocessingPipeline, JOB_POSTING_PROFILE
 
-pipeline = ParallelPreprocessingPipeline(profile=JOB_POSTING_PROFILE)
+pipeline = ParallelPreprocessingPipeline(
+    profile=JOB_POSTING_PROFILE,
+    doc_chunk_size=100,
+    use_gpu=True
+)
 
 raw_documents = [
     "DOC 1",
@@ -59,7 +72,7 @@ A `DomainProfile` is required to use `DSTPR` (see the usage example). Out of the
 To spin up the profile creation walkthrough, simply open your terminal and run:
 
 ```bash
-task-profile-wizard
+python -m dstpr.utils.cli
 ```
 
 All profiles generated via the terminal wizard are automatically validated and written out as JSON to a local cache: `~/.config/dstpr/profiles/`

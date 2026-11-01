@@ -1,12 +1,12 @@
 import torch
-from wtpsplit import WtP
+from wtpsplit import SaT
 from dstpr.profiles import DomainProfile
 from dstpr.cleaners.pre_process import filter_clean_sentences
 
 class BatchedSaTSplitter:
-    def __init__(self, model_name: str = "sat-12l-sm", device: str = "cuda"):
+    def __init__(self, model_name: str = "sat-3l-sm", device: str = "cuda"):
         self.device = device if (device == "cuda" and torch.cuda.is_available()) else "cpu"
-        self.sat = WtP(model_name)
+        self.sat = SaT(model_name)
         if self.device == "cuda":
             self.sat.half().to("cuda")
 

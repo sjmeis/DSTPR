@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "dstpr"
-version = "0.3.1"
+version = "0.4.1"
 description = "A high-throughput, domain-specific text preprocessing cascading pipeline filter to rank core sentences in texts and filter away boilerplate."
 readme = {file = "README.md", content-type = "text/markdown"}
 license = {file = "LICENSE"}
@@ -25,7 +25,8 @@ dependencies = [
     "scikit-learn>=1.0.0",
     "numpy>=1.22.0",
     "datasets>=2.12.0",
-    "spacy>=3.8.0,<4.0.0"
+    "spacy>=3.8.0,<4.0.0",
+    "wtpsplit"
 ]
 
 [tool.setuptools.packages.find]

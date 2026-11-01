@@ -1,7 +1,7 @@
 import sys
 import spacy
 from sentence_transformers import SentenceTransformer, CrossEncoder
-from wtpsplit import WtP
+from wtpsplit import SaT
 
 def setup_resources(force_redownload: bool = False):
     print("=========================================")
@@ -10,7 +10,7 @@ def setup_resources(force_redownload: bool = False):
 
     print("Loading Segment-Any-Text (SaT) lightweight model: 'sat-3l-sm'...")
     try:
-        WtP("sat-3l-sm")
+        SaT("sat-3l-sm")
         print("✅ SaT 'sat-3l-sm' model is ready.")
     except Exception as e:
         print(f"❌ Failed downloading SaT model: {e}", file=sys.stderr)

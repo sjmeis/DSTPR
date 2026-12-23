@@ -1,4 +1,3 @@
-import os
 import torch
 from tqdm.auto import tqdm
 from concurrent.futures import ThreadPoolExecutor
@@ -9,7 +8,7 @@ from dstpr.cleaners.sat_splitter import BatchedSaTSplitter
 from dstpr.rankers.hybrid import HybridRanker
 from dstpr.profiles import DomainProfile
 
-def get_optimal_gpu_batch_size(target_vram_ratio: float = 0.75) -> int:
+def get_optimal_gpu_batch_size(target_vram_ratio: float = 0.75) -> tuple[int, int]:
     if not torch.cuda.is_available():
         return 64, 16
     device = torch.cuda.current_device()
@@ -47,7 +46,6 @@ class ParallelPreprocessingPipeline:
         self.use_gpu = use_gpu and torch.cuda.is_available()
 
         self.sat_splitter = None
-        self.router = None
         self.ranker = None
         self.bi_batch_size = 512
         self.cross_batch_size = 128
@@ -93,7 +91,7 @@ class ParallelPreprocessingPipeline:
             )
             self._is_initialized = True
 
-    def _cpu_preprocess_chunk(self, raw_docs: list[str]) -> dict:
+    def _cpu_preprocess_chunk(self, raw_docs: list[str]) -> list[str]:
         return [normalize_raw_document(doc, self.profile) for doc in raw_docs]
 
     def _gpu_execution_pass(self, normalized_docs: list[str], threshold: float) -> list[str]:

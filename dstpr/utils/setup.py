@@ -1,5 +1,4 @@
 import sys
-import spacy
 from sentence_transformers import SentenceTransformer, CrossEncoder
 from wtpsplit import SaT
 
@@ -33,24 +32,6 @@ def setup_resources(force_redownload: bool = False):
         print(f"✅ Cross-Encoder '{cross_model_name}' is ready.")
     except Exception as e:
         print(f"❌ Failed downloading Cross-Encoder: {e}", file=sys.stderr)
-
-    print("-" * 40)
-
-    spacy_model = "en_core_web_sm"
-    print(f"Loading spaCy Linguistic Parser: '{spacy_model}'...")
-    try:
-        if force_redownload:
-            raise OSError 
-        spacy.load(spacy_model)
-        print(f"✅ spaCy model '{spacy_model}' is locally available.")
-    except OSError:
-        print(f"Model '{spacy_model}' not found or redownload forced. Fetching from mirror...")
-        try:
-            from spacy.cli import download
-            download(spacy_model)
-            print(f"✅ spaCy model '{spacy_model}' successfully configured.")
-        except Exception as e:
-            print(f"❌ Failed downloading spaCy model: {e}", file=sys.stderr)
 
     print("\n=========================================")
     print("Environment setup complete! Ready for action.")

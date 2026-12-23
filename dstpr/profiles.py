@@ -1,3 +1,4 @@
+from __future__ import annotations
 from dataclasses import dataclass, field, asdict
 import json
 from pathlib import Path
@@ -12,8 +13,8 @@ class DomainProfile:
     positive_semantic_anchors: list[str] = field(default_factory=list)
     negative_semantic_anchors: list[str] = field(default_factory=list)
     
-    action_keywords_regex: str = r"\b(write|design|build|develop|manage|lead|implement)\b"
-    syntax_start_pattern: str = r"^.*" 
+    action_keywords_regex: str | None = None
+    syntax_start_pattern: str | None = None
 
     raw_noise_regex: str | None = None
     metadata_line_regex: str | None = None
@@ -36,9 +37,7 @@ class DomainProfile:
             raise ValueError("DomainProfile must define at least one positive_semantic_anchor.")
         if not self.name.replace(" ", "").replace("_", "").isalnum():
             raise ValueError("Profile name must be alphanumeric.")
-        if not self.anchors:
-            raise ValueError("DomainProfile must define at least one section anchor.")
-        
+
     def save_to_json(self, target_dir: Path | str) -> Path:
         self.validate()
         dir_path = Path(target_dir)
@@ -64,13 +63,13 @@ class DomainProfile:
         
 
 JOB_POSTING_PROFILE = DomainProfile(
-    name="job postings",
+    name="job_postings",
     global_stop_phrases={
         "apply online", "click here", "equal opportunity employer", "visa sponsorship",
         "eeo statement", "all qualified applicants", "background check required",
         "work authorization", "please follow instructions", "job requisition id"
     },
-    raw_noise_regex=r'(?:created\s+with\s+sketch|-[a-z0-9]+-icon|https?://\S+|www\.\S+|help\s+summary|help\s+duties)',
+    raw_noise_regex=r'(?:created\s+with\s+sketch|-[a-z0-9]+-icon|https?://\S+|www\.\S+|help\s+summary|help\s+duties)', # this should be customized!
     metadata_line_regex=r'^(?:appointment|work\ schedule|job\ family|series|supervisory\ status|announcement\ number|control\ number|pay\ scale|relocation|travel\ required)[\:\s]',
     junk_line_regex=r'(?:created\ with\ sketch|appointment\ type|work\ schedule|announcement\ number|control\ number|job\ family|help\ this\ job)',
     positive_semantic_anchors=[

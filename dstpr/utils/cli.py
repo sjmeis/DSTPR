@@ -6,27 +6,29 @@ DEFAULT_STORAGE_DIR = Path.home() / ".config" / "dstpr" / "profiles"
 
 def save_defaults_if_missing(storage_dir: Path):
     storage_dir.mkdir(parents=True, exist_ok=True)
-    
+
     for profile in [JOB_POSTING_PROFILE]:
         file_path = storage_dir / f"{profile.name}.json"
         if not file_path.exists():
             profile.save_to_json(storage_dir)
 
 def run_profile_wizard():
-    """Interactive CLI walking users through building a configuration step-by-step."""
+    """Interactive CLI walking users through building a DomainProfile step-by-step."""
     print("=========================================")
     print("   DomainProfile Customization Wizard    ")
     print("=========================================\n")
-    
+
     while True:
-        name = input("1. Enter a unique, short name for this profile (e.g., 'university curricula'): ").strip()
-        if name.isalnum():
+        name = input(
+            "1. Enter a unique, short name for this profile (e.g., 'clinical_trials'): "
+        ).strip()
+        if name and name.replace("_", "").isalnum():
             break
-        print("❌ Invalid name. Please use alphanumeric characters only with no spaces.\n")
+        print("[ERROR] Invalid name. Use letters, numbers, and underscores only (no spaces).\n")
 
     print("\n2. Global Stop Phrases (Optional)")
-    print("   Enter phrases that indicate junk text you want instantly stripped out.")
-    print("   Type a phrase and hit Enter. Leave blank and hit Enter when finished.")
+    print("   Phrases that indicate junk text you want stripped out immediately.")
+    print("   Leave blank and press Enter when finished.")
     stop_phrases = set()
     while True:
         phrase = input("   -> Add stop phrase: ").strip()
@@ -34,72 +36,62 @@ def run_profile_wizard():
             break
         stop_phrases.add(phrase.lower())
 
-    print("\n3. Structural Section Boundaries")
-    print("   Map the structural categories your text usually shifts between.")
-    print("   Example: Category Name 'REQUIREMENTS' -> Core Concept 'candidate qualifications, skills required'")
-    section_anchors = {}
+    print("\n3. Positive Semantic Anchors (Required)")
+    print("   Enter example sentences or questions describing the content you WANT to keep.")
+    print("   Leave blank and press Enter when finished.")
+    positive_anchors = []
     while True:
-        sec_name = input("\n   -> Enter section category uppercase key (or blank to finish): ").strip().upper()
-        if not sec_name:
-            if not section_anchors:
-                print("   ❌ You must provide at least one structural section.")
+        anchor = input("   -> Add positive anchor: ").strip()
+        if not anchor:
+            if not positive_anchors:
+                print("   [ERROR] You must provide at least one positive anchor.")
                 continue
             break
-        sec_desc = input(f"   -> Describe what text means contextually in '{sec_name}': ").strip()
-        section_anchors[sec_name] = sec_desc
+        positive_anchors.append(anchor)
 
-    print("\n4. Set Default Fallback Category")
-    print(f"   Available options: {list(section_anchors.keys())}")
+    print("\n4. Negative Semantic Anchors (Recommended)")
+    print("   Enter topics or boilerplate phrases you WANT to reject.")
+    print("   Leave blank and press Enter when finished.")
+    negative_anchors = []
     while True:
-        default_sec = input("   Which category should un-sectioned baseline text fall into?: ").strip().upper()
-        if default_sec in section_anchors:
+        anchor = input("   -> Add negative anchor: ").strip()
+        if not anchor:
             break
-        print("   ❌ Match error. Must match one of your configured entries above.")
+        negative_anchors.append(anchor)
 
-    print("\n5. Select Target Sections for Extraction")
-    print(f"   Available categories: {list(section_anchors.keys())}")
-    print("   Enter the categories you want to extract text from, separated by commas.")
-    print("   (e.g., 'CORE,REQUIREMENTS' or 'ELIGIBILITY')")
-    while True:
-        target_input = input("   -> Target sections: ").strip()
-        targets = [t.strip().upper() for t in target_input.split(",") if t.strip()]
-        
-        # Validation check
-        if all(t in section_anchors for t in targets) and targets:
-            break
-        print("   ❌ Match error. One or more entries do not match your configured categories.")
+    print("\n5. Lexical Action Keywords (Optional)")
+    print("   Pipe-separated trigger verbs (e.g., 'write|design|build|analyze').")
+    keywords = input("   -> Keyword pipe string (press Enter to skip): ").strip()
+    action_keywords_regex = rf"\b({keywords})\b" if keywords else None
 
-    print("\n6. Target Semantic Anchor")
-    print("   Provide a prototype 'anchor string' representing exactly what target information feels like.")
-    print("   (e.g., 'learned knowledge, developed skills, acquired expertise')")
-    target_anchor = input("   -> Anchor text: ").strip()
+    print("\n6. Syntax Start Pattern (Optional)")
+    print(r"   Regex matching sentence openings (e.g., '^(?:you\s+will|duties\s+include)\s+').")
+    syntax_prefix = input("   -> Prefix regex (press Enter to skip): ").strip()
+    syntax_start_pattern = syntax_prefix if syntax_prefix else None
 
-    print("\n7. Syntactic/Grammar Shortcuts")
-    print("   List specific structural trigger-words split by pipes (e.g., 'learns|develops|practices').")
-    keywords = input("   -> Keyword pipe string: ").strip()
-    
-    print("\n   Prefix phrase patterns if applicable (e.g., '^(?:skills\\s+includes\\s+)?').")
-    syntax_prefix = input("   -> Prefix Regex (Press Enter to default to match-all): ").strip()
-    if not syntax_prefix:
-        syntax_prefix = r"^.*"
+    print("\n7. Optional Regex Filters (press Enter to skip any)")
+    raw_noise_regex = input("   -> Raw noise regex (stripped before splitting): ").strip() or None
+    metadata_line_regex = input("   -> Metadata line regex (drops matching lines): ").strip() or None
+    junk_line_regex = input("   -> Junk line regex (dropped in post-processing): ").strip() or None
 
     custom_profile = DomainProfile(
         name=name,
         global_stop_phrases=stop_phrases,
-        anchors=section_anchors,
-        default_section=default_sec,
-        target_sections=targets,
-        target_semantic_anchor=target_anchor,
-        action_keywords_regex=rf"\b({keywords})\b",
-        syntax_start_pattern=syntax_prefix
+        positive_semantic_anchors=positive_anchors,
+        negative_semantic_anchors=negative_anchors,
+        action_keywords_regex=action_keywords_regex,
+        syntax_start_pattern=syntax_start_pattern,
+        raw_noise_regex=raw_noise_regex,
+        metadata_line_regex=metadata_line_regex,
+        junk_line_regex=junk_line_regex
     )
 
     try:
         save_defaults_if_missing(DEFAULT_STORAGE_DIR)
         saved_path = custom_profile.save_to_json(DEFAULT_STORAGE_DIR)
         print("\n=========================================")
-        print("Success! Your profile is validated and locked in.")
+        print("[OK] Profile validated and saved!")
         print(f"Saved to: {saved_path}")
         print("=========================================")
     except Exception as e:
-        print(f"\n❌ Profile structure failed verification: {e}", file=sys.stderr)
+        print(f"\n[ERROR] Profile validation failed: {e}", file=sys.stderr)

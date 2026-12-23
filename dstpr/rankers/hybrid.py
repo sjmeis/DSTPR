@@ -6,7 +6,7 @@ class HybridRanker:
     def __init__(
         self,
         profile: DomainProfile,
-        model: SentenceTransformer = None,
+        model: SentenceTransformer,
         cross_encoder_model: CrossEncoder = None,
     ):
         self.profile = profile
@@ -78,7 +78,7 @@ class HybridRanker:
 
         with torch.inference_mode():
             pos_sim = torch.matmul(flat_embs, self.pos_anchors.T)
-            max_pos, best_pos_idx = torch.max(pos_sim, dim=1)
+            max_pos, _ = torch.max(pos_sim, dim=1)
 
             if self.neg_anchors is not None:
                 neg_sim = torch.matmul(flat_embs, self.neg_anchors.T)
@@ -111,10 +111,9 @@ class HybridRanker:
             cross_mask_list = cross_mask.cpu().tolist()
             contrast_margin_list = contrast_margin.cpu().tolist()
             max_pos_list = max_pos.cpu().tolist()
-            best_pos_indices = best_pos_idx.cpu().tolist()
 
         cross_pair_map = {}
-        for s, is_cross, a_idx in zip(flat_sentences, cross_mask_list, best_pos_indices):
+        for s, is_cross in zip(flat_sentences, cross_mask_list):
             if is_cross and s not in cross_pair_map:
                 cross_pair_map[s] = self.profile.positive_semantic_anchors[0]
 

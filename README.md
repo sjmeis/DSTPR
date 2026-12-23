@@ -13,7 +13,7 @@ This package strips away boilerplate, disclaimers, and application instructions 
 Instead of running heavy models over every sentence in a document, `DSTPR` processes documents through a multi-stage pipeline:
 
 1. **Heuristic Cleansing and Two-Pass Segmentation:** Normalizes raw text, splits inline bullets and run-on paragraphs, applies pre-compiled stop-phrase regexes, and runs two-pass sentence segmentation via `SaT` (`sat-3l-sm`).
-2. **Length-Sorted Bi-Encoder and Contrastive Margin Ranking:** Deduplicates and embeds unique sentences with `BAAI/bge-small-en-v1.5`, then computes relative margin scores ($\text{max\_pos} - \text{max\_neg}$) with optional lexical keyword boosts.
+2. **Length-Sorted Bi-Encoder and Contrastive Margin Ranking:** Deduplicates and embeds unique sentences with `BAAI/bge-small-en-v1.5`, then computes relative margin scores with optional lexical keyword boosts.
 3. **Cross-Encoder Verification:** Routes only borderline sentences through `BAAI/bge-reranker-base` paired with profile-defined anchors to reduce false negatives.
 4. **Document-Level Adaptive Rescue:** Prevents empty document outputs by rescuing the highest-scoring contrastive sentences in their original document order.
 5. **Parallel Execution:** Overlaps CPU normalization of chunk $N+1$ with GPU compute on chunk $N$ via background thread pools.

@@ -10,13 +10,13 @@ This package strips away boilerplate, disclaimers, and application instructions 
 
 ## Pipeline Architecture
 
-Instead of running heavy transformer models over every sentence in a document, `DSTPR` pipes documents through progressively stricter layers:
+Instead of running heavy models over every sentence in a document, `DSTPR` processes documents through a multi-stage pipeline:
 
-1. **Heuristic Cleansing & Tokenization:** Breaks unformatted text, inline bullets, and run-on paragraphs into clean lines. Also applies pre-compiled regex stop phrase searches.
-2. **Contrastive Margin Ranking:** Computes relative margin scores combined with syntactic keyword augmentation.
-3. **Cross-Encoder Ranking:** Routes only borderline sentences through a cross-encoder supported by profile-defined anchors, avoiding false negatives.
-4. **Document-Level Adaptive Rescue:** Prevents empty document outputs by adaptively rescuing the highest-scoring contrastive sentences in their original document.
-5. **Parallel Execution:** Overlaps CPU tokenization with GPU compute via background execution pools.
+1. **Heuristic Cleansing and Two-Pass Segmentation:** Normalizes raw text, splits inline bullets and run-on paragraphs, applies pre-compiled stop-phrase regexes, and runs two-pass sentence segmentation via `SaT` (`sat-3l-sm`).
+2. **Length-Sorted Bi-Encoder and Contrastive Margin Ranking:** Deduplicates and embeds unique sentences with `BAAI/bge-small-en-v1.5`, then computes relative margin scores ($\text{max\_pos} - \text{max\_neg}$) with optional lexical keyword boosts.
+3. **Cross-Encoder Verification:** Routes only borderline sentences through `BAAI/bge-reranker-base` paired with profile-defined anchors to reduce false negatives.
+4. **Document-Level Adaptive Rescue:** Prevents empty document outputs by rescuing the highest-scoring contrastive sentences in their original document order.
+5. **Parallel Execution:** Overlaps CPU normalization of chunk $N+1$ with GPU compute on chunk $N$ via background thread pools.
 
 ---
 
@@ -62,14 +62,13 @@ cleaned_documents = pipeline.process(raw_documents, threshold=0.25)
 
 ### Parameter Tuning
 
-To adjust the trade-off between strict filtering and execution speed, consider tweaking these variables in `ParallelPreprocessingPipeline`:
- - `threshold` (Default: `0.4`): Controls how aggressively sentences are discarded. Raising this value toward `0.6`, for example, ensures only stronger matching sentences are passed through. Lowering it toward `0.3`, on the other hand, acts as a wider net.
+- `use_gpu` (`ParallelPreprocessingPipeline`, default: `False`): Enables GPU acceleration with TF32, FP16/BF16 precision, and auto-calibrated batch sizes.
+- `doc_chunk_size` (`ParallelPreprocessingPipeline`, default: `100`): Number of documents staged per GPU execution cycle.
+- `threshold` (`pipeline.process()`, default: `0.40`): Controls how aggressively borderline sentences are discarded by the Cross-Encoder. Raising it toward `0.6` keeps only stronger matches; lowering it toward `0.3` casts a wider net.
 
 ## Creating Custom Domain Profiles (via the provided wizard)
 
-A `DomainProfile` is required to use `DSTPR` (see the usage example). Out of the box, `dstpr` ships with pre-configured configurations for job postings (`JOB_POSTINGS_PROFILE`). However, you can easily generate an domain-specific pipeline for **any specific domain** using our built-in interactive configuration wizard.
-
-To spin up the profile creation walkthrough, simply open your terminal and run:
+A `DomainProfile` is required to use `DSTPR` (see the usage example). Out of the box, `dstpr` ships with `JOB_POSTING_PROFILE`, tuned for job postings. You can generate a domain-specific profile for **any domain** using the built-in interactive wizard:
 
 ```bash
 python -m dstpr.utils.cli
